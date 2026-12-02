@@ -8,7 +8,8 @@
 --   1º users, genres          (não dependem de ninguém)
 --   2º sessions, games        (dependem de users)
 --   3º game_genres, loans     (dependem de games)
---   4º purchases              (depende de loans)
+--   4º loan_payments,         (dependem de loans)
+--      purchases
 --
 -- Para recriar do zero, apague na ordem inversa (ver o fim do arquivo).
 -- Datas e horas são gravadas em UTC; a conversão para o fuso fica na API.
@@ -45,19 +46,18 @@ CREATE TABLE genres (
 -- 2. TABELAS QUE DEPENDEM DE users
 -- ---------------------------------------------------------------------------
 
--- Sessão de login guardada no banco. O cookie leva um token aleatório gerado
--- pela API; aqui fica só o hash SHA-256 dele, para que um vazamento do banco
--- não entregue sessões válidas.
+-- Sessão de login guardada no banco (ADR 0004). O cookie leva um token
+-- aleatório gerado pela API; aqui fica só o hash SHA-256 dele, para que um
+-- vazamento do banco não entregue sessões válidas.
 CREATE TABLE sessions (
   id           CHAR(36) NOT NULL DEFAULT (UUID()),
   user_id      CHAR(36) NOT NULL,
   token_hash   CHAR(64) NOT NULL,                      -- SHA-256 em hexadecimal
   created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  last_seen_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  expires_at   DATETIME NOT NULL,                      -- duração decidida na API
+  -- Sessão vale 3 horas fixas a partir do login, sem renovar com o uso.
+  expires_at   DATETIME AS (created_at + INTERVAL 3 HOUR) STORED,
   CONSTRAINT pk_sessions PRIMARY KEY (id),
   CONSTRAINT uq_sessions_token UNIQUE (token_hash),
-  CONSTRAINT chk_sessions_expira CHECK (expires_at > created_at),
   CONSTRAINT fk_sessions_user FOREIGN KEY (user_id)
     REFERENCES users (id) ON DELETE CASCADE           -- sessão sem usuário não tem sentido
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -69,8 +69,8 @@ CREATE TABLE games (
   rawg_id      INT           NOT NULL,
   name         VARCHAR(200)  NOT NULL,
   released_at  DATE          NULL,
-  cover_url    VARCHAR(500)  NULL,
-  rental_price DECIMAL(10,2) NULL,                     -- por mês; vazio = não aluga
+  cover_url    VARCHAR(500)  NULL,                     -- capa do RAWG ou a enviada pelo dono
+  rental_price DECIMAL(10,2) NULL,                     -- mensalidade; vazio = não aluga
   sale_price   DECIMAL(10,2) NULL,                     -- vitalício; vazio = não vende
   created_at   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -102,19 +102,18 @@ CREATE TABLE game_genres (
     REFERENCES genres (id) ON DELETE RESTRICT         -- não exclui gênero em uso (ver rotas)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Um registro por aluguel. Aluguel é histórico: não tem deleted_at.
+-- Um registro por inscrição de aluguel (assinatura mensal, ADR 0005).
+-- Os meses pagos ficam em loan_payments. Aluguel é histórico: não tem deleted_at.
 CREATE TABLE loans (
   id           CHAR(36)      NOT NULL DEFAULT (UUID()),
   user_id      CHAR(36)      NOT NULL,                 -- quem alugou
   game_id      CHAR(36)      NOT NULL,
-  loaned_at    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  -- Prazo calculado pelo próprio banco: sempre 30 dias depois do aluguel.
-  due_at       DATETIME      AS (loaned_at + INTERVAL 30 DAY) STORED,
-  returned_at  DATETIME      NULL,                     -- vazio = ainda alugado
-  rental_price DECIMAL(10,2) NOT NULL,                 -- valor do dia do aluguel
+  loaned_at    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,  -- inscrição
+  returned_at  DATETIME      NULL,                     -- devolvido, cancelado ou virou compra
+  rental_price DECIMAL(10,2) NOT NULL,                 -- mensalidade do dia da inscrição
   created_at   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  -- 1 enquanto o aluguel está aberto, NULL depois da devolução. O UNIQUE abaixo
+  -- 1 enquanto o aluguel está aberto, NULL depois de encerrado. O UNIQUE abaixo
   -- aceita vários NULL, então só barra um segundo aluguel aberto do mesmo jogo
   -- para o mesmo usuário. É o jeito do MySQL, que não tem índice parcial.
   open_flag    TINYINT       AS (IF(returned_at IS NULL, 1, NULL)) STORED,
@@ -129,8 +128,31 @@ CREATE TABLE loans (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------------
--- 4. TABELA QUE DEPENDE DE loans
+-- 4. TABELAS QUE DEPENDEM DE loans
 -- ---------------------------------------------------------------------------
+
+-- Um registro por mês pago do aluguel. O dono do jogo ou um admin registra.
+-- O 1º mês começa quando é pago; cada mês seguinte começa no fim do anterior.
+CREATE TABLE loan_payments (
+  id            CHAR(36)          NOT NULL DEFAULT (UUID()),
+  loan_id       CHAR(36)          NOT NULL,
+  period_number SMALLINT UNSIGNED NOT NULL,            -- 1º mês, 2º mês...
+  period_start  DATETIME          NOT NULL,
+  -- Cada mês vale 30 dias, calculado pelo banco.
+  period_end    DATETIME          AS (period_start + INTERVAL 30 DAY) STORED,
+  amount        DECIMAL(10,2)     NOT NULL,            -- valor pago no mês
+  paid_at       DATETIME          NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  marked_by     CHAR(36)          NOT NULL,            -- dono do jogo ou admin
+  created_at    DATETIME          NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT pk_loan_payments PRIMARY KEY (id),
+  CONSTRAINT uq_loan_payments_mes UNIQUE (loan_id, period_number),
+  CONSTRAINT chk_loan_payments_mes CHECK (period_number >= 1),
+  CONSTRAINT chk_loan_payments_valor CHECK (amount > 0),
+  CONSTRAINT fk_lp_loan FOREIGN KEY (loan_id)
+    REFERENCES loans (id) ON DELETE RESTRICT,         -- histórico não pode sumir
+  CONSTRAINT fk_lp_marked_by FOREIGN KEY (marked_by)
+    REFERENCES users (id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Um registro por compra. Compra é vitalícia e não muda.
 CREATE TABLE purchases (
@@ -154,6 +176,41 @@ CREATE TABLE purchases (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------------
+-- 5. STATUS CALCULADO DOS ALUGUÉIS (view, nada é gravado)
+-- ---------------------------------------------------------------------------
+
+-- Regra do ADR 0005:
+--   returned        -> returned_at preenchido (devolvido, cancelado ou virou compra)
+--   pending_payment -> nenhum mês pago
+--   active          -> ainda não chegou o prazo (vencimento - 3 dias)
+--   payment_overdue -> chegou o prazo sem pagar o mês seguinte nem devolver
+-- Usuário suspenso = tem algum aluguel payment_overdue.
+CREATE VIEW loans_status AS
+SELECT
+  l.id          AS loan_id,
+  l.user_id,
+  l.game_id,
+  l.loaned_at,
+  l.returned_at,
+  l.rental_price,
+  p.months_paid,
+  p.paid_until,                                        -- vencimento do último mês pago
+  p.paid_until - INTERVAL 3 DAY AS renewal_deadline,   -- prazo para pagar ou devolver
+  CASE
+    WHEN l.returned_at IS NOT NULL                 THEN 'returned'
+    WHEN p.paid_until IS NULL                      THEN 'pending_payment'
+    WHEN NOW() < p.paid_until - INTERVAL 3 DAY     THEN 'active'
+    ELSE 'payment_overdue'
+  END AS status
+FROM loans AS l
+LEFT JOIN (
+  SELECT loan_id, COUNT(*) AS months_paid, MAX(period_end) AS paid_until
+  FROM loan_payments
+  GROUP BY loan_id
+) AS p ON p.loan_id = l.id;
+
+-- ---------------------------------------------------------------------------
 -- PARA RECRIAR DO ZERO (apaga tudo, use só em desenvolvimento)
 -- ---------------------------------------------------------------------------
--- DROP TABLE IF EXISTS purchases, loans, game_genres, games, sessions, genres, users;
+-- DROP VIEW IF EXISTS loans_status;
+-- DROP TABLE IF EXISTS purchases, loan_payments, loans, game_genres, games, sessions, genres, users;

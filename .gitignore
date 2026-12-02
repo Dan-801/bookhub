@@ -9,3 +9,6 @@ build/
 # Sistema e editor
 .DS_Store
 Thumbs.db
+
+# Capas enviadas pelos donos (ficam no servidor, não no git)
+uploads/
