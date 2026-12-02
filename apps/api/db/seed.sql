@@ -7,7 +7,8 @@
 -- Os password_hash abaixo NÃO são senhas de verdade: são marcadores. Ninguém
 -- consegue logar com eles. Usuários reais nascem pela rota POST /auth/register.
 --
--- rawg_id dos jogos conferido nas páginas do rawg.io em 02/12/2026.
+-- rawg_id, data de lançamento e capa (background_image) dos jogos conferidos
+-- na API do RAWG (GET /api/games/{slug}, via Postman) em 02/12/2026.
 -- Gêneros ficaram de fora: os ids do RAWG ainda não foram confirmados.
 
 -- 1º nível: usuários
@@ -22,10 +23,13 @@ INSERT INTO users (id, name, email, password_hash, role) VALUES
 -- 2º nível: os três jogos da página, anunciados pela Dani
 SET @hollow = UUID(), @stardew = UUID(), @celeste = UUID();
 
-INSERT INTO games (id, owner_id, rawg_id, name, rental_price, sale_price) VALUES
-  (@hollow,  @dani, 9767,  'Hollow Knight',  9.90, 79.90),  -- aluga e vende
-  (@stardew, @dani, 654,   'Stardew Valley', 7.50, NULL),   -- só aluga
-  (@celeste, @dani, 22121, 'Celeste',        NULL, 59.90);  -- só vende
+INSERT INTO games (id, owner_id, rawg_id, name, released_at, cover_url, rental_price, sale_price) VALUES
+  (@hollow,  @dani, 9767,  'Hollow Knight',  '2017-02-23',
+   'https://media.rawg.io/media/games/4cf/4cfc6b7f1850590a4634b08bfab308ab.jpg', 9.90, 79.90),  -- aluga e vende
+  (@stardew, @dani, 654,   'Stardew Valley', '2016-02-25',
+   'https://media.rawg.io/media/games/713/713269608dc8f2f40f5a670a14b2de94.jpg', 7.50, NULL),   -- só aluga
+  (@celeste, @dani, 22121, 'Celeste',        '2018-01-25',
+   'https://media.rawg.io/media/games/594/59487800889ebac294c7c2c070d02356.jpg', NULL, 59.90);  -- só vende
 
 -- 3º nível: aluguéis
 SET @loan_carla = UUID(), @loan_bruno = UUID();
