@@ -70,6 +70,7 @@ Em todas as rotas: **sem login válido → `401`; logado, mas sem permissão →
 | `409 Conflict` | Dados válidos, mas que contrariam uma regra do negócio (e-mail repetido, jogo já comprado) |
 | `502 Bad Gateway` | O RAWG não respondeu ou respondeu com erro |
 | `500 Internal Server Error` | Erro inesperado no servidor |
+| `503 Service Unavailable` | Só no `GET /health`: a API está no ar, mas não consegue falar com o banco |
 
 ### Formato de erro
 
@@ -89,10 +90,13 @@ Toda resposta de erro segue o mesmo formato:
 
 `details` só aparece em erros de validação (`400`).
 
+Códigos usados até agora: `VALIDATION_ERROR` (400), `NOT_FOUND` (404, inclusive rota inexistente), `INTERNAL_ERROR` (500) e `DB_UNAVAILABLE` (503). Os demais entram com as rotas que os usam.
+
 ## Resumo das rotas
 
 | Método | Caminho | Objetivo | Acesso |
 |---|---|---|---|
+| `GET` | `/health` | Ver se a API e o banco estão no ar (`200` ou `503`). Implementada | Pública |
 | `POST` | `/users` | Criar conta | Pública |
 | `POST` | `/auth/login` | Entrar | Pública |
 | `POST` | `/auth/logout` | Sair | Membro |
