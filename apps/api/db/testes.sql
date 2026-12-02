@@ -8,41 +8,51 @@
 -- ===========================================================================
 
 -- A1. Vitrine: jogos ativos, dono e o que cada um oferece
-SELECT g.name AS jogo, u.name AS dono, g.rental_price AS aluguel_mes, g.sale_price AS venda
+SELECT g.name AS jogo, u.name AS dono, g.rental_price AS mensalidade, g.sale_price AS venda
 FROM games AS g
 INNER JOIN users AS u ON g.owner_id = u.id
 WHERE g.deleted_at IS NULL
 ORDER BY g.name;
 
--- A2. Aluguéis em aberto, com prazo e situação (atraso é calculado, não gravado)
-SELECT u.name AS quem_alugou, g.name AS jogo, l.loaned_at, l.due_at,
-       IF(l.due_at < NOW(), 'atrasado', 'no prazo') AS situacao
-FROM loans AS l
-JOIN users AS u ON l.user_id = u.id
-JOIN games AS g ON l.game_id = g.id
-WHERE l.returned_at IS NULL
-ORDER BY l.due_at;
+-- A2. Aluguéis com status calculado (view loans_status, ADR 0005)
+SELECT u.name AS quem_alugou, g.name AS jogo, s.months_paid AS meses_pagos,
+       s.paid_until AS vencimento, s.renewal_deadline AS prazo, s.status
+FROM loans_status AS s
+JOIN users AS u ON s.user_id = u.id
+JOIN games AS g ON s.game_id = g.id
+ORDER BY s.loaned_at;
 
--- A3. Usuários suspensos (têm aluguel atrasado)
+-- A3. Usuários suspensos (algum aluguel com pagamento em atraso)
 SELECT DISTINCT u.name, u.email
 FROM users AS u
-JOIN loans AS l ON l.user_id = u.id
-WHERE l.returned_at IS NULL AND l.due_at < NOW();
+JOIN loans_status AS s ON s.user_id = u.id
+WHERE s.status = 'payment_overdue';
 
--- A4. Compras, indicando as que vieram de um aluguel
+-- A4. Mensalidades pagas, com quem marcou o pagamento
+SELECT g.name AS jogo, u.name AS quem_alugou, p.period_number AS mes,
+       p.period_start AS inicio, p.period_end AS vencimento, p.amount AS valor,
+       m.name AS marcado_por
+FROM loan_payments AS p
+JOIN loans AS l ON p.loan_id = l.id
+JOIN users AS u ON l.user_id = u.id
+JOIN games AS g ON l.game_id = g.id
+JOIN users AS m ON p.marked_by = m.id
+ORDER BY p.paid_at;
+
+-- A5. Compras, indicando as que vieram de um aluguel
 SELECT u.name AS comprador, g.name AS jogo, p.sale_price,
        IF(p.loan_id IS NULL, 'compra direta', 'veio do aluguel') AS origem
 FROM purchases AS p
 JOIN users AS u ON p.user_id = u.id
 JOIN games AS g ON p.game_id = g.id;
 
--- A5. LEFT JOIN: jogos que nunca foram alugados
+-- A6. LEFT JOIN: jogos que nunca foram alugados
 SELECT g.name
 FROM games AS g
 LEFT JOIN loans AS l ON l.game_id = g.id
 WHERE l.id IS NULL;
 
--- A6. LEFT JOIN: usuários que nunca alugaram nem compraram
+-- A7. LEFT JOIN: usuários que nunca alugaram nem compraram
 SELECT u.name
 FROM users AS u
 LEFT JOIN loans     AS l ON l.user_id = u.id
@@ -78,19 +88,28 @@ INSERT INTO purchases (user_id, game_id, sale_price)
 SELECT u.id, g.id, 59.90 FROM users u, games g
 WHERE u.email = 'bruno@example.com' AND g.name = 'Celeste';
 
--- B7. Coluna gerada: o prazo não se digita -> ERROR 3105 (due_at é sempre +30 dias)
-INSERT INTO loans (user_id, game_id, rental_price, due_at)
-SELECT u.id, g.id, 9.90, NOW() FROM users u, games g
-WHERE u.email = 'carla@example.com' AND g.name = 'Stardew Valley';
+-- B7. UNIQUE: pagar duas vezes o mesmo mês -> ERROR 1062 (uq_loan_payments_mes)
+INSERT INTO loan_payments (loan_id, period_number, period_start, amount, marked_by)
+SELECT l.id, 1, NOW(), 7.50, l.user_id FROM loans l JOIN users u ON u.id = l.user_id
+WHERE u.email = 'carla@example.com' AND l.returned_at IS NULL;
+
+-- B8. Coluna gerada: o vencimento do mês não se digita -> ERROR 3105 (period_end é sempre +30 dias)
+INSERT INTO loan_payments (loan_id, period_number, period_start, period_end, amount, marked_by)
+SELECT l.id, 2, NOW(), NOW(), 7.50, l.user_id FROM loans l JOIN users u ON u.id = l.user_id
+WHERE u.email = 'carla@example.com' AND l.returned_at IS NULL;
+
+-- B9. Coluna gerada: a sessão não ganha prazo maior -> ERROR 3105 (expires_at é sempre +3 horas)
+INSERT INTO sessions (user_id, token_hash, expires_at)
+SELECT id, REPEAT('a', 64), NOW() + INTERVAL 1 YEAR FROM users WHERE email = 'eva@example.com';
 
 -- ===========================================================================
 -- C. UPDATE SEGURO: confira com SELECT, depois atualize pelo id
 -- ===========================================================================
 
--- C1. Ver o aluguel atrasado do Bruno (copie o id que aparecer)
-SELECT l.id, g.name, l.due_at
-FROM loans l JOIN games g ON g.id = l.game_id JOIN users u ON u.id = l.user_id
-WHERE u.email = 'bruno@example.com' AND l.returned_at IS NULL;
+-- C1. Ver o aluguel do Bruno com pagamento em atraso (copie o loan_id)
+SELECT s.loan_id, g.name, s.paid_until, s.status
+FROM loans_status s JOIN games g ON g.id = s.game_id JOIN users u ON u.id = s.user_id
+WHERE u.email = 'bruno@example.com' AND s.status = 'payment_overdue';
 
--- C2. Devolver pelo id (troque o texto pelo id do C1)
+-- C2. Devolver pelo id (troque o texto pelo loan_id do C1). Isso acaba com a suspensão.
 -- UPDATE loans SET returned_at = NOW() WHERE id = 'cole-o-id-aqui';

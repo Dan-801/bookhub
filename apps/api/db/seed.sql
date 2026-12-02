@@ -5,20 +5,28 @@
 -- então rode o arquivo inteiro de uma vez, na mesma conexão.
 --
 -- Os password_hash abaixo NÃO são senhas de verdade: são marcadores. Ninguém
--- consegue logar com eles. Usuários reais nascem pela rota POST /auth/register.
+-- consegue logar com eles. Usuários reais nascem pela rota POST /users.
 --
 -- rawg_id, data de lançamento e capa (background_image) dos jogos conferidos
 -- na API do RAWG (GET /api/games/{slug}, via Postman) em 02/12/2026.
 -- Gêneros ficaram de fora: os ids do RAWG ainda não foram confirmados.
+--
+-- Um exemplo de cada status de aluguel (ADR 0005):
+--   Carla  + Stardew Valley  -> active           (1º mês pago há 5 dias)
+--   Eva    + Hollow Knight   -> pending_payment  (inscrita, nada pago)
+--   Bruno  + Stardew Valley  -> payment_overdue  (mês venceu há 10 dias, sem pagar
+--                                                 nem devolver: Bruno está suspenso)
+--   Carla  + Hollow Knight   -> returned         (alugou e depois comprou)
 
 -- 1º nível: usuários
-SET @admin = UUID(), @dani = UUID(), @bruno = UUID(), @carla = UUID();
+SET @admin = UUID(), @dani = UUID(), @bruno = UUID(), @carla = UUID(), @eva = UUID();
 
 INSERT INTO users (id, name, email, password_hash, role) VALUES
   (@admin, 'Admin STAYVILE', 'admin@stayvile.dev', 'seed-sem-login', 'admin'),
   (@dani,  'Dani',           'dani@example.com',   'seed-sem-login', 'member'),
   (@bruno, 'Bruno',          'bruno@example.com',  'seed-sem-login', 'member'),
-  (@carla, 'Carla',          'carla@example.com',  'seed-sem-login', 'member');
+  (@carla, 'Carla',          'carla@example.com',  'seed-sem-login', 'member'),
+  (@eva,   'Eva',            'eva@example.com',    'seed-sem-login', 'member');
 
 -- 2º nível: os três jogos da página, anunciados pela Dani
 SET @hollow = UUID(), @stardew = UUID(), @celeste = UUID();
@@ -31,16 +39,22 @@ INSERT INTO games (id, owner_id, rawg_id, name, released_at, cover_url, rental_p
   (@celeste, @dani, 22121, 'Celeste',        '2018-01-25',
    'https://media.rawg.io/media/games/594/59487800889ebac294c7c2c070d02356.jpg', NULL, 59.90);  -- só vende
 
--- 3º nível: aluguéis
-SET @loan_carla = UUID(), @loan_bruno = UUID();
+-- 3º nível: inscrições de aluguel
+SET @loan_carla_hk = UUID(), @loan_bruno_sv = UUID(), @loan_carla_sv = UUID(), @loan_eva_hk = UUID();
 
 INSERT INTO loans (id, user_id, game_id, loaned_at, returned_at, rental_price) VALUES
-  -- Carla alugou Hollow Knight e depois comprou: o aluguel foi encerrado na compra
-  (@loan_carla, @carla, @hollow,  NOW() - INTERVAL 10 DAY, NOW() - INTERVAL 2 DAY, 9.90),
-  -- Bruno alugou Stardew Valley há 40 dias e não devolveu: está atrasado
-  (@loan_bruno, @bruno, @stardew, NOW() - INTERVAL 40 DAY, NULL, 7.50);
+  (@loan_carla_hk, @carla, @hollow,  NOW() - INTERVAL 10 DAY, NOW() - INTERVAL 2 DAY, 9.90),
+  (@loan_bruno_sv, @bruno, @stardew, NOW() - INTERVAL 40 DAY, NULL, 7.50),
+  (@loan_carla_sv, @carla, @stardew, NOW() - INTERVAL 5 DAY,  NULL, 7.50),
+  (@loan_eva_hk,   @eva,   @hollow,  NOW() - INTERVAL 1 DAY,  NULL, 9.90);
+
+-- 4º nível: meses pagos (marcados pela Dani, dona dos jogos)
+INSERT INTO loan_payments (loan_id, period_number, period_start, amount, paid_at, marked_by) VALUES
+  (@loan_carla_hk, 1, NOW() - INTERVAL 10 DAY, 9.90, NOW() - INTERVAL 10 DAY, @dani),
+  (@loan_bruno_sv, 1, NOW() - INTERVAL 40 DAY, 7.50, NOW() - INTERVAL 40 DAY, @dani),
+  (@loan_carla_sv, 1, NOW() - INTERVAL 5 DAY,  7.50, NOW() - INTERVAL 5 DAY,  @dani);
 
 -- 4º nível: compras
 INSERT INTO purchases (user_id, game_id, loan_id, purchased_at, sale_price) VALUES
-  (@carla, @hollow,  @loan_carla, NOW() - INTERVAL 2 DAY,  79.90),  -- veio do aluguel
-  (@bruno, @celeste, NULL,        NOW() - INTERVAL 50 DAY, 59.90);  -- compra direta
+  (@carla, @hollow,  @loan_carla_hk, NOW() - INTERVAL 2 DAY,  79.90),  -- veio do aluguel
+  (@bruno, @celeste, NULL,           NOW() - INTERVAL 50 DAY, 59.90);  -- compra direta

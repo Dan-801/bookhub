@@ -4,11 +4,11 @@ Scripts do banco da STAYVILE em **MySQL 8.4**, rodando como serviço no EasyPane
 
 | Arquivo | O que faz | Quando rodar |
 |---|---|---|
-| `schema.sql` | Cria as 7 tabelas, na ordem pai → filho | Uma vez, com o banco vazio |
-| `seed.sql` | Dados de exemplo: 4 usuários, os 3 jogos da página, aluguéis e compras | Depois do schema, só em desenvolvimento |
-| `testes.sql` | Consultas com JOIN, erros de propósito (FK, CHECK, UNIQUE) e UPDATE seguro | Depois do seed, um bloco por vez |
+| `schema.sql` | Cria as 8 tabelas, na ordem pai → filho, e a view `loans_status` (status calculado dos aluguéis) | Uma vez, com o banco vazio |
+| `seed.sql` | Dados de exemplo: 5 usuários, os 3 jogos da página, um aluguel de cada status, mensalidades e compras | Depois do schema, só em desenvolvimento |
+| `testes.sql` | Consultas com JOIN, 9 erros de propósito (FK, CHECK, UNIQUE, colunas geradas) e UPDATE seguro | Depois do seed, um bloco por vez |
 
-A modelagem completa e as regras estão em [modelagem-dados.md](../../../docs/architecture/modelagem-dados.md). A escolha do MySQL está no [ADR 0002](../../../docs/adr/0002-mysql-como-banco.md).
+A modelagem completa e as regras estão em [modelagem-dados.md](../../../docs/architecture/modelagem-dados.md). A escolha do MySQL está no [ADR 0002](../../../docs/adr/0002-mysql-como-banco.md), e o aluguel como assinatura mensal no [ADR 0005](../../../docs/adr/0005-aluguel-como-assinatura-mensal.md).
 
 ## Serviço no EasyPanel
 
@@ -22,7 +22,7 @@ A modelagem completa e as regras estão em [modelagem-dados.md](../../../docs/ar
 
 ### Criar o serviço
 
-Criado em 02/12/2026 no projeto `devhub` (EasyPanel v2.38), assim:
+Criado em 02/12/2026 (e recriado no mesmo dia com o schema da assinatura mensal) no projeto `devhub` (EasyPanel v2.38), assim:
 
 1. No EasyPanel, abra o projeto `devhub`.
 2. **+ Serviço → MySQL**.
@@ -68,8 +68,9 @@ DB_PASSWORD=
 ## Decisões que vivem no banco
 
 - **UUID em `CHAR(36)`**, com `DEFAULT (UUID())` como reserva. A API deve gerar o id (UUID v4) antes do insert: o `UUID()` do MySQL é a versão 1, baseada em hora e máquina, e é mais previsível (ver ADR 0002).
-- **`loans.due_at` é coluna gerada**: sempre `loaned_at + 30 dias`. Não dá para gravar outro prazo.
+- **Colunas geradas** (o banco calcula, ninguém grava): `loan_payments.period_end` = início do mês + 30 dias, e `sessions.expires_at` = login + 3 horas.
+- **Status do aluguel calculado na view `loans_status`**: `pending_payment`, `active`, `payment_overdue` ou `returned`, com o vencimento (`paid_until`) e o prazo para pagar ou devolver (`renewal_deadline` = vencimento − 3 dias). A API lê dessa view em vez de repetir a regra.
 - **Um aluguel aberto por jogo por usuário**: a coluna gerada `open_flag` vale 1 enquanto o aluguel está aberto e NULL depois. O `UNIQUE (user_id, game_id, open_flag)` barra o segundo aluguel aberto.
 - **Sessão guarda só o hash do token** (`token_hash`, SHA-256). O token em si fica só no cookie.
-- **ON DELETE**: `sessions` e `game_genres` (lado do jogo) apagam junto. Todo o resto é `RESTRICT`, porque conta e anúncio são desativados com `deleted_at`, nunca apagados, e o histórico de aluguel e compra não pode sumir.
-- As demais regras (dono não aluga o próprio jogo, suspenso não aluga nem compra, quem comprou não aluga) ficam nos services da API.
+- **ON DELETE**: `sessions` e `game_genres` (lado do jogo) apagam junto. Todo o resto é `RESTRICT`, porque conta e anúncio são desativados com `deleted_at`, nunca apagados, e o histórico de aluguel, mensalidade e compra não pode sumir.
+- As demais regras (dono não aluga o próprio jogo, suspenso não aluga nem compra, quem comprou não aluga, só o dono ou admin marca pagamento, no máximo um mês adiantado) ficam nos services da API.
