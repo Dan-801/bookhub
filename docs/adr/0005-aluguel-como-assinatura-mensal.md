@@ -20,7 +20,7 @@ Restrições:
 2. O dono do jogo ou um admin **registra o pagamento** de cada mês. O pagamento do 1º mês é o que faz o aluguel contar como "alugado com sucesso".
 3. Cada mês pago vale **30 dias**. O 1º mês começa quando é pago, e cada mês seguinte começa quando o anterior termina, sem buracos.
 4. Até **3 dias antes do vencimento** do mês pago, o usuário precisa **pagar o mês seguinte ou devolver o jogo**.
-5. Se não fizer nenhum dos dois, o aluguel fica **com pagamento em atraso** e **o usuário fica suspenso**: não aluga nem compra outros jogos até pagar ou devolver.
+5. Se não fizer nenhum dos dois, o aluguel fica **com pagamento em atraso** e **o usuário fica suspenso**: não aluga nem compra nenhum jogo, **nem o próprio jogo do aluguel em atraso**, até pagar ou devolver.
 6. Passar do vencimento por si só não suspende. O que suspende é não ter decidido (pagar ou devolver) até o prazo.
 
 O status do aluguel e a suspensão do usuário são **calculados**, não gravados:

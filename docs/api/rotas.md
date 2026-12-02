@@ -518,7 +518,7 @@ Não existe rota para apagar ou editar aluguel nem pagamento. Como diz a modelag
 - **Quem registra o pagamento:** o dono do jogo ou um admin. Quem alugou não marca o próprio pagamento.
 - **Prazo para decidir:** até **3 dias antes do vencimento** do mês pago (`renewal_deadline`), o usuário precisa pagar o mês seguinte ou devolver o jogo.
 - **Pagamento em atraso:** chegou o prazo sem o mês seguinte pago e sem devolução, o aluguel fica `payment_overdue`.
-- **Suspensão:** enquanto tiver algum aluguel `payment_overdue`, o usuário fica suspenso e não pode alugar nem comprar outros jogos. Ele continua podendo entrar, consultar, ver os próprios aluguéis, pagar e devolver. A suspensão acaba quando o mês é pago ou o jogo é devolvido.
+- **Suspensão:** enquanto tiver algum aluguel `payment_overdue`, o usuário fica suspenso e não pode alugar nem comprar nenhum jogo, **nem comprar o próprio jogo do aluguel em atraso**. Ele continua podendo entrar, consultar, ver os próprios aluguéis, pagar e devolver. A suspensão só acaba quando o mês é pago ou o jogo é devolvido.
 - **Só jogo oferecido para aluguel:** o jogo precisa ter `rental_price` preenchido.
 - **Um aluguel em aberto por jogo:** o usuário só pode ter uma inscrição em aberto de cada jogo, inclusive pendente. Depois de devolver, pode alugar o mesmo jogo de novo.
 - **Sem limite de cópias nem de aluguéis por mês:** os jogos são digitais.
@@ -661,7 +661,7 @@ A compra é vitalícia: o jogo fica com o comprador para sempre, mesmo que o don
 - **Só jogo oferecido para venda:** o jogo precisa ter `sale_price` preenchido.
 - **Uma compra por jogo:** cada usuário compra um jogo uma única vez.
 - **O dono não compra o próprio jogo.**
-- **Usuário suspenso não compra** outros jogos (ver [Regras dos aluguéis](#regras-dos-aluguéis)).
+- **Usuário suspenso não compra nenhum jogo**, nem o próprio jogo do aluguel em atraso. Para sair da suspensão, ele precisa pagar o mês ou devolver (ver [Regras dos aluguéis](#regras-dos-aluguéis)).
 - **Alugou e depois comprou:** se o usuário tem aluguel em aberto do jogo, a compra encerra o aluguel (`returned_at` com a hora da compra) e guarda o `loan_id` dele. Nenhum mês novo é cobrado.
 
 ### `POST /purchases`
@@ -745,8 +745,7 @@ As rotas registram o aluguel, os meses pagos e a compra, mas não cobram nada: o
 
 ## Pendências
 
-- **Suspenso pode comprar o próprio jogo do aluguel atrasado?** A regra diz que o suspenso não aluga nem compra **outros** jogos, e que sai da suspensão pagando ou devolvendo. Falta confirmar se comprar aquele mesmo jogo também resolve.
 - **Quem cuida dos gêneros:** os gêneros são criados sozinhos quando alguém anuncia um jogo. Criar, renomear e excluir gêneros pelas rotas próprias continua só com o admin.
 - **Reativação:** não há rota para reativar conta desativada ou anúncio retirado. Por causa do `rawg_id` único por dono, quem retirou um anúncio não pode anunciar o mesmo jogo de novo.
 - **Tamanhos de campo:** os limites de caracteres (nome até 100, senha com no mínimo 8, gênero até 50) são uma sugestão inicial.
-- **Resolvidas em 02/12/2026:** ADR da autenticação (ADR 0004), ADR do marketplace (ADR 0003), duração da sessão (3h fixas), suspensão (passa a ser por falta de pagamento, ADR 0005) e capa enviada pelo dono (pasta no servidor, substitui a do RAWG).
+- **Resolvidas em 02/12/2026:** ADR da autenticação (ADR 0004), ADR do marketplace (ADR 0003), duração da sessão (3h fixas), suspensão (passa a ser por falta de pagamento, ADR 0005; o suspenso não compra nem o próprio jogo do aluguel em atraso) e capa enviada pelo dono (pasta no servidor, substitui a do RAWG).
