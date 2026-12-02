@@ -4,7 +4,7 @@ Planejamento das rotas da API da STAYVILE antes da implementação.
 
 O objetivo é deixar claro o que cada rota recebe, o que valida e o que responde, para servir de referência ao backend. Tudo aqui segue a [modelagem de dados](../architecture/modelagem-dados.md). Quando as rotas forem implementadas, o contrato detalhado vai para o `openapi.yaml`.
 
-A STAYVILE funciona como um marketplace: qualquer usuário anuncia os próprios jogos e escolhe se oferece cada um para **alugar** (valor mensal, por 30 dias), para **vender** (valor maior, vitalício) ou as duas coisas. Os jogos são digitais, então não há controle de cópias. No texto, aluguel e empréstimo são a mesma coisa; o recurso continua se chamando `/loans`.
+A STAYVILE funciona como um marketplace: qualquer usuário anuncia os próprios jogos e escolhe se oferece cada um para **alugar** (assinatura mensal, ver [ADR 0005](../adr/0005-aluguel-como-assinatura-mensal.md)), para **vender** (valor maior, vitalício) ou as duas coisas. Os jogos são digitais, então não há controle de cópias. No texto, aluguel e empréstimo são a mesma coisa; o recurso continua se chamando `/loans`.
 
 ## Entidades da entrega e onde estão na STAYVILE
 
@@ -17,11 +17,11 @@ A STAYVILE é uma biblioteca de jogos, então algumas entidades do BookHub têm 
 | Categorias | Gêneros | `/genres` | `genres`, `game_genres` |
 | Empresas | Fora do MVP | — | — |
 | Relação entre usuários e empresas | Fora do MVP | — | — |
-| *(além da entrega)* | Aluguéis (empréstimos) | `/loans` | `loans` |
+| *(além da entrega)* | Aluguéis (empréstimos) | `/loans` | `loans`, `loan_payments` |
 | *(além da entrega)* | Compras | `/purchases` | `purchases` |
 
-- **Gêneros entram no MVP** por causa desta entrega. A modelagem ainda marca `genres` e `game_genres` como v2.
-- **Aluguéis e compras** não estão na lista da entrega, mas são o centro do MVP (alugar, devolver, ver atrasados e comprar). Sem eles o backend não fica planejado.
+- **Gêneros entram no MVP** por causa desta entrega.
+- **Aluguéis e compras** não estão na lista da entrega, mas são o centro do MVP (inscrever no aluguel, registrar os pagamentos, devolver e comprar). Sem eles o backend não fica planejado.
 - **Empresas** ficam de fora por enquanto. O motivo e o impacto de incluir depois estão em [Fora do escopo do MVP](#fora-do-escopo-do-mvp).
 
 ## Regras gerais
@@ -33,18 +33,17 @@ Valem para todas as rotas, salvo quando a rota disser outra coisa.
 - **Registro inexistente:** um ID no caminho ou no body que não existe, ou que aponta para um registro desativado (`deleted_at` preenchido), retorna `404`.
 - **Campos não aceitos:** campo desconhecido ou que a rota não permite alterar retorna `400`. A API não ignora em silêncio o que não vai usar.
 - **Senha:** `password_hash` nunca aparece em resposta.
-- **Campos calculados:** `status` (aluguéis) e `is_suspended` (usuários) aparecem nas respostas, mas não são gravados e não são aceitos no body. Ver [Decisões de modelagem](../architecture/modelagem-dados.md#decisões-de-modelagem).
+- **Campos calculados:** `status`, `months_paid`, `paid_until` e `renewal_deadline` (aluguéis) e `is_suspended` (usuários) aparecem nas respostas, mas não são gravados e não são aceitos no body. Ver [Decisões de modelagem](../architecture/modelagem-dados.md#decisões-de-modelagem).
 - **Listas:** paginadas com `page` (padrão `1`) e `limit` (padrão `20`, máximo `100`). A resposta vem como `{ "data": [...], "page": 1, "limit": 20, "total": 57 }`.
 
 ### Autenticação e permissão
 
-O login usa **sessão guardada no banco**:
+O login usa **sessão guardada no banco** ([ADR 0004](../adr/0004-autenticacao-sessao-no-banco.md)):
 
-- No `POST /auth/login`, o backend cria uma sessão e devolve o identificador dela em um cookie `HttpOnly`, `Secure` e `SameSite=Lax`. O JavaScript da página não consegue ler esse cookie, o que dificulta o roubo da sessão por script.
+- No `POST /auth/login`, o backend gera um token aleatório e o devolve em um cookie `HttpOnly`, `Secure` e `SameSite=Lax`. O JavaScript da página não consegue ler esse cookie, o que dificulta o roubo da sessão por script. No banco (`sessions`) fica só o hash SHA-256 do token.
+- **A sessão vale 3 horas a partir do login**, sem renovar com o uso. Depois disso o usuário precisa entrar de novo.
 - A cada requisição, o backend procura a sessão do cookie. Sessão inexistente, expirada ou encerrada conta como sem login válido.
 - No `POST /auth/logout`, a sessão é apagada no banco e o cookie é limpo.
-
-Isso pede a tabela `sessions` ligada a `users` (1:N), já prevista nas pendências da modelagem.
 
 Cada rota indica quem pode chamá-la:
 
@@ -108,16 +107,19 @@ Toda resposta de erro segue o mesmo formato:
 | `POST` | `/games` | Anunciar jogo a partir do RAWG | Membro |
 | `PATCH` | `/games/:id` | Alterar preços de aluguel e venda | Dono ou admin |
 | `PUT` | `/games/:id/genres` | Definir os gêneros de um jogo | Dono ou admin |
+| `PUT` | `/games/:id/cover` | Enviar a capa do jogo | Dono ou admin |
 | `DELETE` | `/games/:id` | Retirar o anúncio | Dono ou admin |
 | `GET` | `/genres` | Listar gêneros | Pública |
 | `GET` | `/genres/:id` | Ver um gênero | Pública |
 | `POST` | `/genres` | Cadastrar gênero a partir do RAWG | Admin |
 | `PATCH` | `/genres/:id` | Renomear gênero | Admin |
 | `DELETE` | `/genres/:id` | Excluir gênero | Admin |
-| `POST` | `/loans` | Alugar um jogo | Membro |
+| `POST` | `/loans` | Inscrever-se no aluguel de um jogo | Membro |
 | `GET` | `/loans` | Listar aluguéis | Membro |
 | `GET` | `/loans/:id` | Ver um aluguel | Dono ou admin |
-| `POST` | `/loans/:id/return` | Registrar devolução | Dono ou admin |
+| `POST` | `/loans/:id/payments` | Registrar o pagamento do próximo mês | Dono do jogo ou admin |
+| `GET` | `/loans/:id/payments` | Listar os meses pagos | Dono ou admin |
+| `POST` | `/loans/:id/return` | Devolver ou cancelar | Dono ou admin |
 | `POST` | `/purchases` | Comprar um jogo | Membro |
 | `GET` | `/purchases` | Listar compras | Membro |
 | `GET` | `/purchases/:id` | Ver uma compra | Dono ou admin |
@@ -158,7 +160,7 @@ Toda resposta de erro segue o mesmo formato:
 
 | Status | Quando |
 |---|---|
-| `200` | Login feito. Cria a sessão, devolve o cookie de sessão e retorna o usuário |
+| `200` | Login feito. Cria a sessão (vale 3h), devolve o cookie de sessão e retorna o usuário |
 | `400` | `email` ou `password` faltando |
 | `401` | E-mail ou senha errados, ou conta desativada |
 
@@ -259,7 +261,7 @@ Toda resposta de erro segue o mesmo formato:
 
 Qualquer membro pode anunciar jogos. O dono do anúncio é sempre o usuário logado que fez o cadastro (`owner_id`), e só ele ou um admin pode alterar ou retirar o anúncio.
 
-Os dados de catálogo do jogo (`name`, `released_at`, `cover_url` e gêneros) vêm sempre do RAWG, buscados pelo backend. O body só traz o que é do anúncio: os preços de aluguel e de venda. Isso evita ficha com nome digitado errado e mantém a chave do RAWG fora do frontend.
+Os dados de catálogo do jogo (`name`, `released_at`, `cover_url` e gêneros) vêm do RAWG, buscados pelo backend. O body só traz o que é do anúncio: os preços de aluguel e de venda. Isso evita ficha com nome digitado errado e mantém a chave do RAWG fora do frontend. A única exceção é a capa: o dono pode enviar a própria, que substitui a do RAWG ([`PUT /games/:id/cover`](#put-gamesidcover)).
 
 **Regras de preço**, que valem no cadastro e na alteração:
 
@@ -329,7 +331,7 @@ Os dados de catálogo do jogo (`name`, `released_at`, `cover_url` e gêneros) v�
   - `rawg_id`: obrigatório, inteiro maior que 0, e precisa existir no RAWG.
   - `rental_price` e `sale_price`: seguem as [regras de preço](#obras-jogos). Quem não oferece uma modalidade envia `null` ou não envia o campo.
   - `owner_id` não é aceito: o dono é sempre quem está logado.
-  - `name`, `released_at`, `cover_url` e gêneros não são aceitos: vêm do RAWG.
+  - `name`, `released_at`, `cover_url` e gêneros não são aceitos: vêm do RAWG. A capa própria vai pela rota `PUT /games/:id/cover`.
   - O usuário não pode já anunciar esse `rawg_id`, nem em anúncio retirado. Outro usuário pode anunciar o mesmo jogo.
 - **O que o backend faz:** busca a ficha no RAWG, grava o jogo com o dono e liga os gêneros. Gênero que ainda não existe em `genres` é criado na hora.
 
@@ -351,8 +353,8 @@ Os dados de catálogo do jogo (`name`, `released_at`, `cover_url` e gêneros) v�
 - **Validações:**
   - O resultado final precisa seguir as [regras de preço](#obras-jogos): pelo menos um preço preenchido e venda maior que aluguel.
   - Campos de catálogo, `rawg_id` e `owner_id` não são aceitos.
-  - Mudar um preço não altera aluguéis e compras já feitos: cada registro guarda o valor da época.
-  - Deixar de oferecer aluguel não encerra os aluguéis em aberto: eles seguem até a devolução.
+  - Mudar um preço não altera aluguéis e compras já feitos: cada aluguel guarda a mensalidade da inscrição, e cada compra guarda o valor pago.
+  - Deixar de oferecer aluguel não encerra os aluguéis em aberto: eles seguem enquanto os meses forem pagos, até a devolução.
 
 | Status | Quando |
 |---|---|
@@ -384,6 +386,28 @@ Os dados de catálogo do jogo (`name`, `released_at`, `cover_url` e gêneros) v�
 | `401` | Não há login válido |
 | `403` | Usuário logado não é o dono do jogo nem admin |
 | `404` | Jogo não existe, ou algum gênero da lista não existe |
+
+### `PUT /games/:id/cover`
+
+- **Objetivo:** enviar a capa do jogo. A capa enviada **substitui** a do RAWG em `cover_url`.
+- **Acesso:** dono do jogo ou admin.
+- **Parâmetro:** `id` do jogo.
+- **Body:** `multipart/form-data` com o arquivo no campo `cover`.
+- **Validações:**
+  - Arquivo obrigatório, `.jpg`, `.jpeg`, `.png` ou `.webp`, de até 2 MB. O tipo é conferido pelo conteúdo do arquivo, não só pela extensão.
+- **O que o backend faz:**
+  - Salva o arquivo **numa pasta do servidor** (`uploads/covers/`), com um nome novo gerado pelo backend (`<uuid>.<extensão>`), nunca o nome enviado.
+  - Grava em `cover_url` o caminho público do arquivo (`/uploads/covers/<uuid>.<extensão>`).
+  - Se a capa anterior também era um arquivo enviado, apaga o arquivo antigo da pasta.
+- A pasta `uploads/` fica fora do git. No EasyPanel, ela precisa de um volume, ou os arquivos somem a cada novo deploy.
+
+| Status | Quando |
+|---|---|
+| `200` | Capa enviada. Retorna a ficha com o novo `cover_url` |
+| `400` | Arquivo faltando, de tipo não aceito ou maior que 2 MB |
+| `401` | Não há login válido |
+| `403` | Usuário logado não é o dono do jogo nem admin |
+| `404` | Jogo não existe ou o anúncio foi retirado |
 
 ### `DELETE /games/:id`
 
@@ -482,24 +506,37 @@ Como os jogos, os gêneros vêm do RAWG (`rawg_id` é obrigatório e único). Na
 
 ## Aluguéis (empréstimos)
 
-Não existe rota para apagar ou editar aluguel. Como diz a modelagem, aluguel é histórico: um lançamento errado se corrige com a devolução ou com um novo registro.
+O aluguel é uma **assinatura mensal** ([ADR 0005](../adr/0005-aluguel-como-assinatura-mensal.md)). O usuário se inscreve, o dono do jogo ou um admin registra o pagamento de cada mês, e o jogo fica com o usuário enquanto os meses forem pagos.
+
+Não existe rota para apagar ou editar aluguel nem pagamento. Como diz a modelagem, isso é histórico: um lançamento errado se corrige com a devolução ou com um novo registro.
 
 ### Regras dos aluguéis
 
-- **Prazo:** sempre 30 dias a partir de `loaned_at`. O preço do anúncio é o valor desse mês.
+- **Inscrição:** o aluguel nasce `pending_payment` e ainda não dá acesso ao jogo. Conta como "alugado com sucesso" quando o 1º mês é pago.
+- **Mensalidade:** é o `rental_price` do jogo no dia da inscrição, copiado para o aluguel. Mudar o preço do jogo depois não muda os aluguéis em andamento.
+- **Meses de 30 dias:** o 1º mês começa quando é pago. Cada mês seguinte começa no vencimento do anterior, mesmo que seja pago antes ou depois.
+- **Quem registra o pagamento:** o dono do jogo ou um admin. Quem alugou não marca o próprio pagamento.
+- **Prazo para decidir:** até **3 dias antes do vencimento** do mês pago (`renewal_deadline`), o usuário precisa pagar o mês seguinte ou devolver o jogo.
+- **Pagamento em atraso:** chegou o prazo sem o mês seguinte pago e sem devolução, o aluguel fica `payment_overdue`.
+- **Suspensão:** enquanto tiver algum aluguel `payment_overdue`, o usuário fica suspenso e não pode alugar nem comprar outros jogos. Ele continua podendo entrar, consultar, ver os próprios aluguéis, pagar e devolver. A suspensão acaba quando o mês é pago ou o jogo é devolvido.
 - **Só jogo oferecido para aluguel:** o jogo precisa ter `rental_price` preenchido.
-- **Uma cópia por jogo:** o usuário só pode ter um aluguel em aberto de cada jogo. Depois de devolver, pode alugar o mesmo jogo de novo.
+- **Um aluguel em aberto por jogo:** o usuário só pode ter uma inscrição em aberto de cada jogo, inclusive pendente. Depois de devolver, pode alugar o mesmo jogo de novo.
 - **Sem limite de cópias nem de aluguéis por mês:** os jogos são digitais.
 - **Quem comprou não aluga:** se o usuário já comprou o jogo, ele já é dele.
 - **O dono não aluga o próprio jogo.**
-- **Atraso:** passou do `due_at` sem devolução, o aluguel fica `overdue`.
-- **Suspensão:** enquanto tiver algum aluguel atrasado, o usuário fica suspenso e não pode alugar nem comprar nenhum jogo. Ele continua podendo entrar, consultar os jogos, ver os próprios aluguéis e devolver o jogo. A suspensão acaba quando todos os atrasados forem devolvidos.
-- Atraso e suspensão são calculados a partir dos aluguéis, não gravados. É a mesma lógica da modelagem: não existe coluna de status para atualizar todo dia.
+- O status do aluguel e a suspensão do usuário são **calculados**, não gravados. O banco tem a view `loans_status` com essa conta.
+
+| Status | Quando |
+|---|---|
+| `pending_payment` | Inscrito, nenhum mês pago, não encerrado |
+| `active` | Tem mês pago e ainda não chegou o prazo (vencimento − 3 dias) |
+| `payment_overdue` | Chegou o prazo sem o mês seguinte pago e sem devolução |
+| `returned` | Devolvido, cancelado ou convertido em compra |
 
 ### `POST /loans`
 
-- **Objetivo:** alugar um jogo por 30 dias.
-- **Acesso:** membro. O membro aluga para si mesmo. O admin pode registrar para qualquer usuário.
+- **Objetivo:** inscrever-se no aluguel de um jogo.
+- **Acesso:** membro. O membro se inscreve para si mesmo. O admin pode registrar para qualquer usuário.
 - **Body:**
 
   ```json
@@ -508,35 +545,35 @@ Não existe rota para apagar ou editar aluguel. Como diz a modelagem, aluguel é
 
 - **Validações:**
   - `game_id`: obrigatório, UUID de um jogo anunciado.
-  - `user_id`: opcional. Se não vier, o aluguel é do usuário logado. Membro só pode enviar o próprio `id`.
+  - `user_id`: opcional. Se não vier, a inscrição é do usuário logado. Membro só pode enviar o próprio `id`.
   - O jogo precisa ser oferecido para aluguel (`rental_price` preenchido).
-  - **O usuário não pode estar suspenso**, ou seja, não pode ter nenhum aluguel atrasado.
-  - **O usuário não pode ter outro aluguel em aberto do mesmo jogo.**
+  - **O usuário não pode estar suspenso.**
+  - **O usuário não pode ter outro aluguel em aberto do mesmo jogo**, nem pendente.
   - **O usuário não pode já ter comprado o jogo.**
   - **O usuário não pode ser o dono do jogo.**
-  - As regras valem também quando é um admin que registra o aluguel para o usuário.
-  - `due_at`, `loaned_at`, `returned_at` e `rental_price` não são aceitos. O backend grava `loaned_at` com a hora atual, calcula `due_at` (30 dias depois) e copia `rental_price` do jogo.
+  - As regras valem também quando é um admin que registra para o usuário.
+  - `loaned_at`, `returned_at` e `rental_price` não são aceitos. O backend grava `loaned_at` com a hora atual e copia `rental_price` do jogo.
 
 | Status | Quando |
 |---|---|
-| `201` | Aluguel registrado. Retorna o aluguel com `status = open` |
+| `201` | Inscrição feita. Retorna o aluguel com `status = pending_payment` |
 | `400` | Campo obrigatório faltando ou campo não aceito |
 | `401` | Não há login válido |
-| `403` | Membro tentando registrar aluguel para outro usuário, ou usuário suspenso por atraso (`code: USER_SUSPENDED`) |
+| `403` | Membro tentando inscrever outro usuário, ou usuário suspenso (`code: USER_SUSPENDED`) |
 | `404` | Jogo ou usuário não existe, ou está desativado |
-| `409` | O jogo não é oferecido para aluguel (`code: RENTAL_NOT_OFFERED`), o usuário já está alugando esse jogo (`code: GAME_ALREADY_LOANED`), já comprou o jogo (`code: GAME_ALREADY_OWNED`) ou é o dono dele (`code: OWN_GAME`) |
+| `409` | O jogo não é oferecido para aluguel (`code: RENTAL_NOT_OFFERED`), o usuário já tem aluguel em aberto desse jogo (`code: GAME_ALREADY_LOANED`), já comprou o jogo (`code: GAME_ALREADY_OWNED`) ou é o dono dele (`code: OWN_GAME`) |
 
 ### `GET /loans`
 
-- **Objetivo:** listar aluguéis. É a rota da tela de status e da lista de atrasados.
+- **Objetivo:** listar aluguéis. É a rota da carteira de quem aluga e do controle de quem anuncia.
 - **Acesso:** membro. O membro vê os aluguéis que fez e os dos jogos que anuncia. O admin vê todos.
 - **Query:**
-  - `status` (opcional): `open`, `overdue` ou `returned`. Atrasados = `?status=overdue`.
+  - `status` (opcional): `pending_payment`, `active`, `payment_overdue` ou `returned`. Pagamentos em atraso = `?status=payment_overdue`.
   - `user_id` (opcional, só admin).
   - `game_id` (opcional).
   - `page` e `limit`.
-- **Validações:** `status` só aceita os três valores. `user_id` e `game_id` precisam ser UUID.
-- **Resposta:** cada aluguel com `status` calculado (`overdue` quando `returned_at` está vazio e `due_at` já passou), e com o nome do jogo e do usuário. Ordem: `loaned_at` do mais recente para o mais antigo.
+- **Validações:** `status` só aceita os quatro valores. `user_id` e `game_id` precisam ser UUID.
+- **Resposta:** cada aluguel com `status`, `months_paid`, `paid_until` (vencimento do último mês pago) e `renewal_deadline` (prazo para pagar ou devolver), todos calculados, e com o nome do jogo e do usuário. Ordem: `loaned_at` do mais recente para o mais antigo.
 
 | Status | Quando |
 |---|---|
@@ -553,7 +590,43 @@ Não existe rota para apagar ou editar aluguel. Como diz a modelagem, aluguel é
 
 | Status | Quando |
 |---|---|
-| `200` | Retorna o aluguel com `status` calculado |
+| `200` | Retorna o aluguel com os campos calculados |
+| `400` | `id` com formato inválido |
+| `401` | Não há login válido |
+| `403` | Membro que não alugou nem é dono do jogo |
+| `404` | Aluguel não existe |
+
+### `POST /loans/:id/payments`
+
+- **Objetivo:** registrar o pagamento do próximo mês do aluguel.
+- **Acesso:** dono do jogo ou admin. Quem alugou não marca o próprio pagamento.
+- **Parâmetro:** `id` do aluguel.
+- **Entrada:** nenhuma no body.
+- **Validações:**
+  - O aluguel não pode estar encerrado (`returned`).
+  - Não registra um mês novo enquanto houver outro mês pago que ainda não começou. Ou seja, dá para pagar no máximo um mês adiantado.
+- **O que o backend faz:** grava o mês seguinte (`period_number` = último + 1) com `amount` = mensalidade do aluguel, `paid_at` = agora e `marked_by` = usuário logado. O início do mês (`period_start`) é a hora do pagamento, no 1º mês, ou o vencimento do mês anterior, nos seguintes. O banco calcula o vencimento (+30 dias).
+- Se o aluguel estava `payment_overdue`, ele volta a `active` e, se era o único, a suspensão acaba na hora.
+
+| Status | Quando |
+|---|---|
+| `201` | Pagamento registrado. Retorna o mês pago e o aluguel atualizado |
+| `400` | `id` com formato inválido ou body enviado |
+| `401` | Não há login válido |
+| `403` | Usuário logado não é o dono do jogo nem admin (inclusive quem alugou) |
+| `404` | Aluguel não existe |
+| `409` | Aluguel encerrado (`code: LOAN_CLOSED`) ou já existe um mês pago que ainda não começou (`code: ALREADY_PAID_AHEAD`) |
+
+### `GET /loans/:id/payments`
+
+- **Objetivo:** listar os meses pagos de um aluguel.
+- **Acesso:** quem alugou, o dono do jogo ou admin.
+- **Parâmetro:** `id` do aluguel.
+- **Resposta:** cada mês com `period_number`, `period_start`, `period_end`, `amount`, `paid_at` e quem marcou (`marked_by`: `id` e `name`). Ordem: do 1º mês para o último.
+
+| Status | Quando |
+|---|---|
+| `200` | Retorna a lista |
 | `400` | `id` com formato inválido |
 | `401` | Não há login válido |
 | `403` | Membro que não alugou nem é dono do jogo |
@@ -561,11 +634,14 @@ Não existe rota para apagar ou editar aluguel. Como diz a modelagem, aluguel é
 
 ### `POST /loans/:id/return`
 
-- **Objetivo:** registrar a devolução. Grava `returned_at` com a hora atual e encerra o aluguel.
+- **Objetivo:** devolver o jogo ou cancelar uma inscrição ainda não paga. Grava `returned_at` com a hora atual e encerra o aluguel.
 - **Acesso:** quem alugou ou admin.
 - **Parâmetro:** `id` do aluguel.
 - **Entrada:** nenhuma no body.
-- **Validações:** o aluguel não pode já estar encerrado (devolvido ou convertido em compra). Devolução com atraso é aceita normalmente; o atraso fica visível pela comparação entre `returned_at` e `due_at`. Se era o último aluguel atrasado do usuário, a suspensão acaba na hora.
+- **Validações:** o aluguel não pode já estar encerrado (devolvido, cancelado ou convertido em compra).
+- **Efeitos:**
+  - O acesso ao jogo acaba na hora. O mês já pago não é devolvido, porque reembolso está fora do MVP.
+  - Se o aluguel estava `payment_overdue` e era o único, a suspensão acaba na hora.
 
 | Status | Quando |
 |---|---|
@@ -585,8 +661,8 @@ A compra é vitalícia: o jogo fica com o comprador para sempre, mesmo que o don
 - **Só jogo oferecido para venda:** o jogo precisa ter `sale_price` preenchido.
 - **Uma compra por jogo:** cada usuário compra um jogo uma única vez.
 - **O dono não compra o próprio jogo.**
-- **Usuário suspenso não compra** (ver [Regras dos aluguéis](#regras-dos-aluguéis)).
-- **Alugou e depois comprou:** se o usuário está alugando o jogo, a compra encerra o aluguel (`returned_at` com a hora da compra) e guarda o `loan_id` dele. O aluguel não chega a ficar atrasado.
+- **Usuário suspenso não compra** outros jogos (ver [Regras dos aluguéis](#regras-dos-aluguéis)).
+- **Alugou e depois comprou:** se o usuário tem aluguel em aberto do jogo, a compra encerra o aluguel (`returned_at` com a hora da compra) e guarda o `loan_id` dele. Nenhum mês novo é cobrado.
 
 ### `POST /purchases`
 
@@ -612,7 +688,7 @@ A compra é vitalícia: o jogo fica com o comprador para sempre, mesmo que o don
 | `201` | Compra registrada. Retorna a compra (com `loan_id`, se ela encerrou um aluguel) |
 | `400` | Campo obrigatório faltando ou campo não aceito |
 | `401` | Não há login válido |
-| `403` | Membro tentando registrar compra para outro usuário, ou usuário suspenso por atraso (`code: USER_SUSPENDED`) |
+| `403` | Membro tentando registrar compra para outro usuário, ou usuário suspenso por pagamento em atraso (`code: USER_SUSPENDED`) |
 | `404` | Jogo ou usuário não existe, ou está desativado |
 | `409` | O jogo não é oferecido para venda (`code: SALE_NOT_OFFERED`), o usuário já comprou o jogo (`code: GAME_ALREADY_OWNED`) ou é o dono dele (`code: OWN_GAME`) |
 
@@ -665,16 +741,12 @@ Para não fechar portas, os caminhos ficaram simples (`/games`, `/loans`, `/purc
 
 ### Pagamento e repasse ao dono
 
-As rotas registram o aluguel e a compra, mas não cobram nada. Pagamento, repasse do valor ao dono do jogo, comissão da plataforma e reembolso ficam para depois do MVP.
+As rotas registram o aluguel, os meses pagos e a compra, mas não cobram nada: o pagamento de cada mês é só **marcado** pelo dono do jogo ou por um admin. A cobrança de verdade (cartão, Pix), o repasse do valor ao dono, a comissão da plataforma e o reembolso ficam para depois do MVP.
 
 ## Pendências
 
-- **ADR da autenticação:** a decisão por sessão no banco precisa ser registrada em ADR, como manda o [README dos ADRs](../adr/README.md).
-- **Modelagem a atualizar:** feito em 02/12/2026. A modelagem tem a tabela `sessions` e os gêneros no MVP, e o SQL está em `apps/api/db/schema.sql`.
-- **Duração da sessão:** falta decidir quanto tempo a sessão vale sem uso antes de expirar.
-- **ADR do marketplace:** a decisão de que qualquer usuário anuncia os próprios jogos (com aluguel e venda) também precisa de ADR.
+- **Suspenso pode comprar o próprio jogo do aluguel atrasado?** A regra diz que o suspenso não aluga nem compra **outros** jogos, e que sai da suspensão pagando ou devolvendo. Falta confirmar se comprar aquele mesmo jogo também resolve.
 - **Quem cuida dos gêneros:** os gêneros são criados sozinhos quando alguém anuncia um jogo. Criar, renomear e excluir gêneros pelas rotas próprias continua só com o admin.
-- **Suspenso pode comprar?** Este documento considera que não: a suspensão por atraso bloqueia aluguel e compra. Falta confirmar se quem está com o próprio aluguel atrasado pode comprar aquele jogo para encerrar o atraso.
-- **Capa enviada pelo dono:** na página, o dono envia a capa como arquivo `.jpg`, `.jpeg`, `.png` ou `.webp` de até 2 MB. Aqui, a capa ainda vem do RAWG (`cover_url`). Para a API aceitar upload, falta decidir onde guardar os arquivos (pasta no servidor ou serviço de armazenamento) e se a capa enviada substitui a do RAWG.
 - **Reativação:** não há rota para reativar conta desativada ou anúncio retirado. Por causa do `rawg_id` único por dono, quem retirou um anúncio não pode anunciar o mesmo jogo de novo.
 - **Tamanhos de campo:** os limites de caracteres (nome até 100, senha com no mínimo 8, gênero até 50) são uma sugestão inicial.
+- **Resolvidas em 02/12/2026:** ADR da autenticação (ADR 0004), ADR do marketplace (ADR 0003), duração da sessão (3h fixas), suspensão (passa a ser por falta de pagamento, ADR 0005) e capa enviada pelo dono (pasta no servidor, substitui a do RAWG).
