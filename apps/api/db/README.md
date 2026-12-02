@@ -1,6 +1,9 @@
 # db/
 
-Scripts do banco da STAYVILE em **MySQL 8.4**, rodando como serviço no EasyPanel do grupo DevHub.
+Scripts do banco da STAYVILE em **MySQL 8.4**. O banco roda em dois lugares, com os mesmos scripts:
+
+- **No EasyPanel do grupo DevHub** (serviço `danidev`): é o banco que a API vai usar quando for publicada.
+- **No computador, só para desenvolver** ([Banco local](#banco-local-desenvolvimento)): a API em desenvolvimento usa este, sem tocar no servidor.
 
 | Arquivo | O que faz | Quando rodar |
 |---|---|---|
@@ -53,17 +56,44 @@ Cole o conteúdo do script no prompt `mysql>`, ou grave em `/tmp` e rode com `< 
 2. Abra e execute `seed.sql` inteiro, na mesma conexão (ele usa variáveis `@...`).
 3. Rode `testes.sql` bloco por bloco. Os blocos da parte B precisam falhar.
 
-### Variáveis de ambiente da API
+## Banco local (desenvolvimento)
 
-Quando a API for conectar, ela vai ler do `.env` (que o git ignora):
+Montado em 02/12/2026 para desenvolver a API sem mexer no servidor da empresa. É o MySQL 8.4.9 em ZIP (sem instalador): não vira serviço do Windows, não pede administrador e só fica ligado enquanto alguém liga. Para remover, basta apagar a pasta.
+
+| Item | Valor |
+|---|---|
+| Pasta | `C:\Users\Usuario\DEVHUB\mysql-local` (fora do repositório) |
+| Arquivo baixado | `mysql-8.4.9-winx64.zip`, de `cdn.mysql.com`, com a assinatura GPG da MySQL Release Engineering conferida |
+| Configuração | `mysql-local/my.ini`: escuta **só em 127.0.0.1:3306**, `utf8mb4` e **fuso UTC** (igual ao EasyPanel) |
+| Dados | `mysql-local/data` |
+| Banco e usuário | `danidev` e `danidev`, com acesso só ao banco `danidev`. A senha foi gerada por script e está só no `.env` da raiz |
+| Root | sem senha, mas só aceita conexão do próprio computador. Use só para administrar |
+
+Como foi montado (para refazer em outro computador):
+
+1. Extrair o ZIP em `mysql-local/` e criar o `my.ini` com `basedir`, `datadir`, `bind-address=127.0.0.1`, `port=3306`, `character-set-server=utf8mb4` e `default-time-zone=+00:00`.
+2. Inicializar os dados: `mysqld --defaults-file=.../my.ini --initialize-insecure`.
+3. Ligar: `mysqld --defaults-file=.../my.ini`.
+4. Como root, criar o banco `danidev` (`utf8mb4`) e o usuário `danidev` com `GRANT ALL ON danidev.*`.
+5. Rodar `schema.sql` e depois `seed.sql`. Em 02/12/2026 eles rodaram do zero sem erro, e o `testes.sql` deu os mesmos resultados do EasyPanel.
+
+Ligar, desligar e resolver problemas: [runbook banco-local-nao-conecta](../../../docs/runbooks/banco-local-nao-conecta.md).
+
+## Variáveis de ambiente da API
+
+A API lê do `.env` da raiz do repositório (que o git ignora). O modelo está no [.env.example](../../../.env.example):
 
 ```
-DB_HOST=
+DB_HOST=127.0.0.1
 DB_PORT=3306
 DB_NAME=danidev
 DB_USER=
 DB_PASSWORD=
+DB_SSL_CA=
 ```
+
+- `DB_HOST`: `127.0.0.1` no computador. No EasyPanel, o host interno do serviço `danidev`.
+- `DB_SSL_CA` é opcional: o caminho do `ca.pem` do MySQL, para a API conferir o certificado do banco ([ADR 0006](../../../docs/adr/0006-node-express-mysql2-na-api.md)).
 
 ## Gêneros
 
