@@ -9,7 +9,8 @@
 --
 -- rawg_id, data de lançamento e capa (background_image) dos jogos conferidos
 -- na API do RAWG (GET /api/games/{slug}, via Postman) em 02/12/2026.
--- Gêneros ficaram de fora: os ids do RAWG ainda não foram confirmados.
+-- Gêneros: os 19 do RAWG (GET /api/genres, via Postman, 02/12/2026), com o nome
+-- traduzido para português. O rawg_id é o do RAWG.
 --
 -- Um exemplo de cada status de aluguel (ADR 0005):
 --   Carla  + Stardew Valley  -> active           (1º mês pago há 5 dias)
@@ -28,6 +29,28 @@ INSERT INTO users (id, name, email, password_hash, role) VALUES
   (@carla, 'Carla',          'carla@example.com',  'seed-sem-login', 'member'),
   (@eva,   'Eva',            'eva@example.com',    'seed-sem-login', 'member');
 
+-- 1º nível: os 19 gêneros do RAWG, com nome em português
+INSERT INTO genres (rawg_id, name) VALUES
+  (4,  'Ação'),
+  (51, 'Indie'),
+  (3,  'Aventura'),
+  (5,  'RPG'),
+  (10, 'Estratégia'),
+  (2,  'Tiro'),
+  (40, 'Casual'),
+  (14, 'Simulação'),
+  (7,  'Quebra-cabeça'),
+  (11, 'Arcade'),
+  (83, 'Plataforma'),
+  (59, 'MMO'),
+  (1,  'Corrida'),
+  (15, 'Esportes'),
+  (6,  'Luta'),
+  (19, 'Família'),
+  (28, 'Tabuleiro'),
+  (17, 'Cartas'),
+  (34, 'Educativo');
+
 -- 2º nível: os três jogos da página, anunciados pela Dani
 SET @hollow = UUID(), @stardew = UUID(), @celeste = UUID();
 
@@ -38,6 +61,19 @@ INSERT INTO games (id, owner_id, rawg_id, name, released_at, cover_url, rental_p
    'https://media.rawg.io/media/games/713/713269608dc8f2f40f5a670a14b2de94.jpg', 7.50, NULL),   -- só aluga
   (@celeste, @dani, 22121, 'Celeste',        '2018-01-25',
    'https://media.rawg.io/media/games/594/59487800889ebac294c7c2c070d02356.jpg', NULL, 59.90);  -- só vende
+
+-- 3º nível: gêneros de cada jogo, como vêm do RAWG
+--   Hollow Knight:  Ação, Indie, Plataforma
+--   Stardew Valley: RPG, Simulação, Indie
+--   Celeste:        Indie, Plataforma
+INSERT INTO game_genres (game_id, genre_id)
+SELECT g.id, ge.id
+FROM games AS g
+JOIN genres AS ge
+  ON (g.rawg_id, ge.rawg_id) IN ((9767, 4), (9767, 51), (9767, 83),
+                                 (654, 5), (654, 14), (654, 51),
+                                 (22121, 51), (22121, 83))
+WHERE g.owner_id = @dani;
 
 -- 3º nível: inscrições de aluguel
 SET @loan_carla_hk = UUID(), @loan_bruno_sv = UUID(), @loan_carla_sv = UUID(), @loan_eva_hk = UUID();

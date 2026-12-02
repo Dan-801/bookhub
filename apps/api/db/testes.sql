@@ -59,6 +59,21 @@ LEFT JOIN loans     AS l ON l.user_id = u.id
 LEFT JOIN purchases AS p ON p.user_id = u.id
 WHERE l.id IS NULL AND p.id IS NULL;
 
+-- A8. N:N: cada jogo com os seus gêneros
+SELECT g.name AS jogo, GROUP_CONCAT(ge.name ORDER BY ge.name SEPARATOR ', ') AS generos
+FROM games AS g
+LEFT JOIN game_genres AS gg ON gg.game_id = g.id
+LEFT JOIN genres AS ge ON ge.id = gg.genre_id
+GROUP BY g.id, g.name
+ORDER BY g.name;
+
+-- A9. Gêneros com a quantidade de jogos, incluindo os que têm zero
+SELECT ge.name AS genero, COUNT(gg.game_id) AS jogos
+FROM genres AS ge
+LEFT JOIN game_genres AS gg ON gg.genre_id = ge.id
+GROUP BY ge.id, ge.name
+ORDER BY jogos DESC, ge.name;
+
 -- ===========================================================================
 -- B. ERROS DE PROPÓSITO (cada um deve falhar)
 -- ===========================================================================
@@ -101,6 +116,12 @@ WHERE u.email = 'carla@example.com' AND l.returned_at IS NULL;
 -- B9. Coluna gerada: a sessão não ganha prazo maior -> ERROR 3105 (expires_at é sempre +3 horas)
 INSERT INTO sessions (user_id, token_hash, expires_at)
 SELECT id, REPEAT('a', 64), NOW() + INTERVAL 1 YEAR FROM users WHERE email = 'eva@example.com';
+
+-- B10. FK: apagar gênero ligado a algum jogo -> ERROR 1451 (fk_gg_genre, RESTRICT)
+DELETE FROM genres WHERE rawg_id = 51;
+
+-- B11. UNIQUE: o mesmo gênero do RAWG duas vezes -> ERROR 1062 (uq_genres_rawg)
+INSERT INTO genres (rawg_id, name) VALUES (4, 'Ação de novo');
 
 -- ===========================================================================
 -- C. UPDATE SEGURO: confira com SELECT, depois atualize pelo id

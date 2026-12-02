@@ -5,8 +5,8 @@ Scripts do banco da STAYVILE em **MySQL 8.4**, rodando como serviço no EasyPane
 | Arquivo | O que faz | Quando rodar |
 |---|---|---|
 | `schema.sql` | Cria as 8 tabelas, na ordem pai → filho, e a view `loans_status` (status calculado dos aluguéis) | Uma vez, com o banco vazio |
-| `seed.sql` | Dados de exemplo: 5 usuários, os 3 jogos da página, um aluguel de cada status, mensalidades e compras | Depois do schema, só em desenvolvimento |
-| `testes.sql` | Consultas com JOIN, 9 erros de propósito (FK, CHECK, UNIQUE, colunas geradas) e UPDATE seguro | Depois do seed, um bloco por vez |
+| `seed.sql` | Dados de exemplo: os 19 gêneros do RAWG, 5 usuários, os 3 jogos da página com os gêneros, um aluguel de cada status, mensalidades e compras | Depois do schema, só em desenvolvimento |
+| `testes.sql` | Consultas com JOIN (inclusive a N:N de gêneros), 11 erros de propósito (FK, CHECK, UNIQUE, colunas geradas) e UPDATE seguro | Depois do seed, um bloco por vez |
 
 A modelagem completa e as regras estão em [modelagem-dados.md](../../../docs/architecture/modelagem-dados.md). A escolha do MySQL está no [ADR 0002](../../../docs/adr/0002-mysql-como-banco.md), e o aluguel como assinatura mensal no [ADR 0005](../../../docs/adr/0005-aluguel-como-assinatura-mensal.md).
 
@@ -64,6 +64,42 @@ DB_NAME=danidev
 DB_USER=
 DB_PASSWORD=
 ```
+
+## Gêneros
+
+Os 19 gêneros do RAWG (`GET /api/genres`, conferidos pelo Postman em 02/12/2026), com o nome traduzido para português. O `rawg_id` é o id do RAWG.
+
+| rawg_id | RAWG | Na STAYVILE |
+|---|---|---|
+| 4 | Action | Ação |
+| 51 | Indie | Indie |
+| 3 | Adventure | Aventura |
+| 5 | RPG | RPG |
+| 10 | Strategy | Estratégia |
+| 2 | Shooter | Tiro |
+| 40 | Casual | Casual |
+| 14 | Simulation | Simulação |
+| 7 | Puzzle | Quebra-cabeça |
+| 11 | Arcade | Arcade |
+| 83 | Platformer | Plataforma |
+| 59 | Massively Multiplayer | MMO |
+| 1 | Racing | Corrida |
+| 15 | Sports | Esportes |
+| 6 | Fighting | Luta |
+| 19 | Family | Família |
+| 28 | Board Games | Tabuleiro |
+| 17 | Card | Cartas |
+| 34 | Educational | Educativo |
+
+Gêneros dos jogos de exemplo, como vêm do RAWG:
+
+| Jogo | Gêneros |
+|---|---|
+| Hollow Knight | Ação, Indie, Plataforma |
+| Stardew Valley | RPG, Simulação, Indie |
+| Celeste | Indie, Plataforma |
+
+Ao rodar os scripts pelo console, use `mysql --default-character-set=utf8mb4` para os acentos irem certos.
 
 ## Decisões que vivem no banco
 
