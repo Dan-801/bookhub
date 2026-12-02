@@ -20,7 +20,7 @@ No texto, aluguel e empréstimo são a mesma coisa. A tabela continua se chamand
 | `loans` | Cada inscrição de aluguel: quem alugou, qual jogo, mensalidade e devolução | Sim |
 | `loan_payments` | Cada mês pago de um aluguel: período, valor e quem marcou o pagamento | Sim |
 | `purchases` | Cada compra: quem comprou, qual jogo e por quanto | Sim |
-| `genres` | Gêneros de jogo vindos do RAWG | Sim |
+| `genres` | Gêneros de jogo vindos do RAWG (os 19, com nome em português) | Sim |
 | `game_genres` | Liga jogos e gêneros (tabela de junção) | Sim |
 
 ## Relacionamentos
@@ -198,6 +198,7 @@ PK composta (`game_id`, `genre_id`): o mesmo par não se repete. Apagar o jogo a
 - **As regras de aluguel e compra ficam nos services**, não em trigger do banco. No banco ficam só os `CHECK`, as chaves únicas, as colunas geradas (`loans.open_flag`, `loan_payments.period_end` e `sessions.expires_at`) e a view `loans_status`.
 - **Nada se apaga de verdade, fora sessões e ligações de gênero.** Conta e anúncio usam `deleted_at`, então as FKs de `games`, `loans`, `loan_payments` e `purchases` são `ON DELETE RESTRICT`.
 - **`rawg_id` único em `genres`** garante que buscar o mesmo gênero duas vezes no RAWG não cria registros duplicados.
+- **Gêneros em português.** O `name` guarda a tradução (Ação, Plataforma, Simulação...), e o `rawg_id` liga ao gênero do RAWG. Os 19 gêneros do RAWG entram no seed.
 
 ## Pendências
 
