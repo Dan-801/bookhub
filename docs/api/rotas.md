@@ -670,7 +670,7 @@ As rotas registram o aluguel e a compra, mas não cobram nada. Pagamento, repass
 ## Pendências
 
 - **ADR da autenticação:** a decisão por sessão no banco precisa ser registrada em ADR, como manda o [README dos ADRs](../adr/README.md).
-- **Modelagem a atualizar:** entram a tabela `sessions` e os gêneros no MVP. Hoje a modelagem marca `genres` e `game_genres` como v2.
+- **Modelagem a atualizar:** feito em 02/12/2026. A modelagem tem a tabela `sessions` e os gêneros no MVP, e o SQL está em `apps/api/db/schema.sql`.
 - **Duração da sessão:** falta decidir quanto tempo a sessão vale sem uso antes de expirar.
 - **ADR do marketplace:** a decisão de que qualquer usuário anuncia os próprios jogos (com aluguel e venda) também precisa de ADR.
 - **Quem cuida dos gêneros:** os gêneros são criados sozinhos quando alguém anuncia um jogo. Criar, renomear e excluir gêneros pelas rotas próprias continua só com o admin.
