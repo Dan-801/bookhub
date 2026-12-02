@@ -333,7 +333,7 @@ Os dados de catálogo do jogo (`name`, `released_at`, `cover_url` e gêneros) v�
   - `owner_id` não é aceito: o dono é sempre quem está logado.
   - `name`, `released_at`, `cover_url` e gêneros não são aceitos: vêm do RAWG. A capa própria vai pela rota `PUT /games/:id/cover`.
   - O usuário não pode já anunciar esse `rawg_id`, nem em anúncio retirado. Outro usuário pode anunciar o mesmo jogo.
-- **O que o backend faz:** busca a ficha no RAWG, grava o jogo com o dono e liga os gêneros. Gênero que ainda não existe em `genres` é criado na hora.
+- **O que o backend faz:** busca a ficha no RAWG, grava o jogo com o dono e liga os gêneros. O gênero é encontrado pelo `rawg_id`. Os 19 gêneros do RAWG já estão cadastrados, com nome em português; se o RAWG criar um gênero novo, ele é cadastrado na hora com o nome em inglês, e o admin pode traduzir pelo `PATCH /genres/:id`.
 
 | Status | Quando |
 |---|---|
@@ -427,7 +427,7 @@ Os dados de catálogo do jogo (`name`, `released_at`, `cover_url` e gêneros) v�
 
 ## Categorias (gêneros)
 
-Como os jogos, os gêneros vêm do RAWG (`rawg_id` é obrigatório e único). Na maioria dos casos eles são criados sozinhos no `POST /games`. As rotas abaixo servem para consultar e fazer ajustes.
+Como os jogos, os gêneros vêm do RAWG (`rawg_id` é obrigatório e único). Os **19 gêneros do RAWG já estão cadastrados**, com o nome traduzido para português (lista em [`apps/api/db/README.md`](../../apps/api/db/README.md#gêneros)). As rotas abaixo servem para consultar e fazer ajustes.
 
 ### `GET /genres`
 
