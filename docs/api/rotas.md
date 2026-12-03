@@ -40,7 +40,7 @@ Valem para todas as rotas, salvo quando a rota disser outra coisa.
 
 O login usa **sessão guardada no banco** ([ADR 0004](../adr/0004-autenticacao-sessao-no-banco.md)):
 
-- No `POST /auth/login`, o backend gera um token aleatório e o devolve em um cookie `HttpOnly`, `Secure` e `SameSite=Lax`. O JavaScript da página não consegue ler esse cookie, o que dificulta o roubo da sessão por script. No banco (`sessions`) fica só o hash SHA-256 do token.
+- No `POST /auth/login`, o backend gera um token aleatório e o devolve no cookie `stayvile_sessao`, com `HttpOnly`, `Secure` e `SameSite=Lax`. O JavaScript da página não consegue ler esse cookie, o que dificulta o roubo da sessão por script. No banco (`sessions`) fica só o hash SHA-256 do token.
 - **A sessão vale 3 horas a partir do login**, sem renovar com o uso. Depois disso o usuário precisa entrar de novo.
 - A cada requisição, o backend procura a sessão do cookie. Sessão inexistente, expirada ou encerrada conta como sem login válido.
 - No `POST /auth/logout`, a sessão é apagada no banco e o cookie é limpo.
@@ -90,21 +90,37 @@ Toda resposta de erro segue o mesmo formato:
 
 `details` só aparece em erros de validação (`400`).
 
-Códigos usados até agora: `VALIDATION_ERROR` (400), `NOT_FOUND` (404, inclusive rota inexistente), `INTERNAL_ERROR` (500) e `DB_UNAVAILABLE` (503). Os demais entram com as rotas que os usam.
+Códigos usados até agora:
+
+| Código | Status | Quando |
+|---|---|---|
+| `VALIDATION_ERROR` | 400 | Dados inválidos, com os campos em `details` |
+| `UNAUTHORIZED` | 401 | Rota exige login e não há sessão válida |
+| `INVALID_CREDENTIALS` | 401 | Login com e-mail ou senha errados, ou conta desativada |
+| `WRONG_CURRENT_PASSWORD` | 401 | `current_password` errada ao trocar a própria senha |
+| `FORBIDDEN` | 403 | Logado, mas sem permissão |
+| `NOT_FOUND` | 404 | Registro não existe ou está desativado, inclusive rota inexistente |
+| `EMAIL_ALREADY_USED` | 409 | E-mail já pertence a outra conta, inclusive desativada |
+| `HAS_OPEN_LOAN` | 409 | Desativar conta com aluguel em aberto |
+| `GAME_CURRENTLY_LOANED` | 409 | Desativar conta com jogo anunciado que está alugado agora |
+| `INTERNAL_ERROR` | 500 | Erro inesperado |
+| `DB_UNAVAILABLE` | 503 | Só no `GET /health` |
+
+Os demais entram com as rotas que os usam.
 
 ## Resumo das rotas
 
 | Método | Caminho | Objetivo | Acesso |
 |---|---|---|---|
 | `GET` | `/health` | Ver se a API e o banco estão no ar (`200` ou `503`). Implementada | Pública |
-| `POST` | `/users` | Criar conta | Pública |
-| `POST` | `/auth/login` | Entrar | Pública |
-| `POST` | `/auth/logout` | Sair | Membro |
-| `GET` | `/users/me` | Ver a própria conta | Membro |
-| `GET` | `/users` | Listar usuários | Admin |
-| `GET` | `/users/:id` | Ver um usuário | Dono ou admin |
-| `PATCH` | `/users/:id` | Alterar dados da conta | Dono ou admin |
-| `DELETE` | `/users/:id` | Desativar conta | Dono ou admin |
+| `POST` | `/users` | Criar conta. Implementada | Pública |
+| `POST` | `/auth/login` | Entrar. Implementada | Pública |
+| `POST` | `/auth/logout` | Sair. Implementada | Membro |
+| `GET` | `/users/me` | Ver a própria conta. Implementada | Membro |
+| `GET` | `/users` | Listar usuários. Implementada | Admin |
+| `GET` | `/users/:id` | Ver um usuário. Implementada | Dono ou admin |
+| `PATCH` | `/users/:id` | Alterar dados da conta. Implementada | Dono ou admin |
+| `DELETE` | `/users/:id` | Desativar conta. Implementada | Dono ou admin |
 | `GET` | `/rawg/games` | Buscar jogos no RAWG | Membro |
 | `GET` | `/games` | Listar jogos anunciados | Pública |
 | `GET` | `/games/:id` | Ver a ficha de um jogo | Pública |
@@ -141,14 +157,14 @@ Códigos usados até agora: `VALIDATION_ERROR` (400), `NOT_FOUND` (404, inclusiv
   ```
 
 - **Validações:**
-  - `name`: obrigatório, texto, sem só espaços, até 100 caracteres.
-  - `email`: obrigatório, formato de e-mail válido. É gravado em minúsculas e sem espaços nas pontas.
-  - `password`: obrigatório, no mínimo 8 caracteres. É gravado só como hash.
+  - `name`: obrigatório, texto, sem só espaços, até 100 caracteres. É gravado sem espaços nas pontas.
+  - `email`: obrigatório, formato de e-mail válido, até 150 caracteres. É gravado em minúsculas e sem espaços nas pontas.
+  - `password`: obrigatório, no mínimo 8 caracteres. É gravado só como hash (scrypt, [ADR 0007](../adr/0007-hash-de-senha-com-scrypt.md)).
   - `role` não é aceito: ninguém escolhe o próprio papel no cadastro.
 
 | Status | Quando |
 |---|---|
-| `201` | Conta criada. Retorna o usuário (`id`, `name`, `email`, `role`, `created_at`) |
+| `201` | Conta criada. Retorna o usuário (`id`, `name`, `email`, `role`, `is_suspended`, `created_at`), no mesmo formato de todas as rotas de usuário |
 | `400` | Campo obrigatório faltando, formato inválido ou `role` enviado |
 | `409` | Já existe conta com esse e-mail, inclusive conta desativada |
 
@@ -751,5 +767,6 @@ As rotas registram o aluguel, os meses pagos e a compra, mas não cobram nada: o
 
 - **Quem cuida dos gêneros:** os gêneros são criados sozinhos quando alguém anuncia um jogo. Criar, renomear e excluir gêneros pelas rotas próprias continua só com o admin.
 - **Reativação:** não há rota para reativar conta desativada ou anúncio retirado. Por causa do `rawg_id` único por dono, quem retirou um anúncio não pode anunciar o mesmo jogo de novo.
-- **Tamanhos de campo:** os limites de caracteres (nome até 100, senha com no mínimo 8, gênero até 50) são uma sugestão inicial.
+- **Tamanhos de campo:** os limites de caracteres (nome até 100, e-mail até 150, senha com no mínimo 8, gênero até 50) são uma sugestão inicial.
+- **Limite de tentativas de login:** ainda não existe. O custo do hash deixa o ataque de força bruta mais lento, mas um limite por IP ou por conta fica para depois do MVP ([ADR 0007](../adr/0007-hash-de-senha-com-scrypt.md)).
 - **Resolvidas em 02/12/2026:** ADR da autenticação (ADR 0004), ADR do marketplace (ADR 0003), duração da sessão (3h fixas), suspensão (passa a ser por falta de pagamento, ADR 0005; o suspenso não compra nem o próprio jogo do aluguel em atraso) e capa enviada pelo dono (pasta no servidor, substitui a do RAWG).
