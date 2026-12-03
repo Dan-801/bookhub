@@ -21,3 +21,18 @@ export function erroDeValidacao(details, message = "Dados inválidos.") {
 export function naoEncontrado(message = "Registro não encontrado.") {
   return new AppError(404, "NOT_FOUND", message);
 }
+
+// Sem login válido (cookie ausente, sessão vencida ou encerrada) ou credencial errada.
+export function naoAutenticado(message = "É preciso entrar na conta.", code = "UNAUTHORIZED") {
+  return new AppError(401, code, message);
+}
+
+// Logado, mas sem permissão para a operação.
+export function semPermissao(message = "Você não tem permissão para esta operação.") {
+  return new AppError(403, "FORBIDDEN", message);
+}
+
+// Dados válidos que contrariam uma regra do negócio.
+export function conflito(code, message) {
+  return new AppError(409, code, message);
+}

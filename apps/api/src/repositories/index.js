@@ -1,0 +1,37 @@
+// Junta os repositórios e oferece a transação.
+//
+// Os services recebem este objeto em vez de falar com o banco direto. Nos testes,
+// ele é trocado por uma versão em memória com os mesmos métodos.
+
+import { criarUsuariosRepository } from "./usuarios.repository.js";
+import { criarSessoesRepository } from "./sessoes.repository.js";
+
+function montar(db) {
+  return {
+    usuarios: criarUsuariosRepository(db),
+    sessoes: criarSessoesRepository(db),
+  };
+}
+
+export function criarRepositorios(pool) {
+  return {
+    ...montar(pool),
+
+    // Roda fn numa transação: ou tudo é gravado, ou nada. fn recebe os mesmos
+    // repositórios, presos à conexão da transação.
+    async emTransacao(fn) {
+      const conexao = await pool.getConnection();
+      try {
+        await conexao.beginTransaction();
+        const resultado = await fn(montar(conexao));
+        await conexao.commit();
+        return resultado;
+      } catch (erro) {
+        await conexao.rollback();
+        throw erro;
+      } finally {
+        conexao.release();
+      }
+    },
+  };
+}
