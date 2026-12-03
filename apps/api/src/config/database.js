@@ -14,7 +14,10 @@ export function criarPool(db) {
     database: db.database,
     user: db.user,
     password: db.password,
-    charset: "utf8mb4",
+    // A mesma collation padrão do MySQL 8.4, com que a view loans_status foi criada.
+    // Só "utf8mb4" faria o mysql2 conectar em utf8mb4_general_ci, e comparar o status
+    // da view com um texto daria "Illegal mix of collations".
+    charset: "utf8mb4_0900_ai_ci",
     connectionLimit: 10,
     // As rotas usam datas em UTC. "Z" faz o mysql2 ler e gravar DATETIME como UTC...
     timezone: "Z",
