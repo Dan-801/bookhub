@@ -23,8 +23,13 @@ Responsável pelos anúncios de jogos (com a ficha vinda do RAWG), pelo aluguel 
 | `GET` `PATCH` `DELETE` | `/companies/:id` | Vê, renomeia ou desativa uma empresa (alterar só o admin dela) |
 | `GET` `POST` | `/members` | Lista ou adiciona membros da empresa ativa (só admin) |
 | `GET` `PATCH` `DELETE` | `/members/:user_id` | Vê um membro, muda o papel dele (admin) ou remove (admin, ou a própria pessoa saindo) |
+| `GET` | `/rawg/games` | Busca jogos no RAWG para anunciar, marcando os que a pessoa já anuncia |
+| `GET` `POST` | `/games` | Lista a vitrine da empresa ativa (filtros por nome, gênero, oferta e dono) ou anuncia um jogo do RAWG |
+| `GET` `PATCH` `DELETE` | `/games/:id` | Vê a ficha, altera os preços ou retira o anúncio (dono ou admin) |
+| `PUT` | `/games/:id/genres` | Troca a lista de gêneros do jogo (dono ou admin) |
+| `GET` | `/genres`, `/genres/:id` | Lista ou mostra os gêneros (públicas) |
 
-O que cada rota valida e responde está em [docs/api/rotas.md](../../docs/api/rotas.md#usuários). As demais rotas entram nos próximos PRs: jogos e gêneros, aluguéis e compras.
+O que cada rota valida e responde está em [docs/api/rotas.md](../../docs/api/rotas.md#usuários). Ainda faltam a capa enviada pelo dono (`PUT /games/:id/cover`), os aluguéis e as compras.
 
 ### Como testar o login
 
@@ -56,12 +61,13 @@ routes → middlewares → controllers → services → repositories → models
 | [src/repositories/](src/repositories/) | Consultas ao banco |
 | [src/models/](src/models/) | Entidades e schemas |
 | [src/config/](src/config/) | Variáveis de ambiente e conexão com o banco |
+| [src/clients/](src/clients/) | APIs externas. Por enquanto, o cliente do RAWG |
 | [src/errors/](src/errors/) | `AppError`: os erros previstos nas rotas (status, código e mensagem) |
-| [tests/](tests/) | Testes automatizados do backend. [tests/apoio/](tests/apoio/) tem os repositórios em memória usados no lugar do MySQL e os atalhos para subir a API nos testes |
+| [tests/](tests/) | Testes automatizados do backend. [tests/apoio/](tests/apoio/) tem os repositórios em memória usados no lugar do MySQL, o RAWG falso (sem rede) e os atalhos para subir a API nos testes |
 
 Arquivos de entrada:
 
-- [src/app.js](src/app.js) monta a aplicação. Recebe o banco, os repositórios e o serviço de senha por parâmetro, o que permite testar sem MySQL.
+- [src/app.js](src/app.js) monta a aplicação. Recebe o banco, os repositórios, o serviço de senha e o cliente do RAWG por parâmetro, o que permite testar sem MySQL e sem rede.
 - [src/server.js](src/server.js) lê a configuração, abre o pool do banco e sobe o servidor.
 
 ## Como rodar
@@ -81,10 +87,10 @@ npm install     # uma vez, instala o Express e o mysql2
 npm run dev     # sobe a API e reinicia sozinha a cada arquivo salvo
 npm start       # sobe a API sem reiniciar sozinha
 npm test        # roda os testes (não precisa de MySQL ligado)
-npm run test:mysql  # roda o teste de integração com o MySQL local (lê o .env)
+npm run test:mysql  # roda os testes de integração com o MySQL local (lê o .env)
 ```
 
-O `npm test` é o que roda no CI. O `test:mysql` confere o SQL dos repositórios contra o banco local, com o seed carregado. Ele cria contas `integ-...@teste.local` e empresas `integ-...`, e apaga tudo no fim. Os dados do seed são só lidos.
+O `npm test` é o que roda no CI. O `test:mysql` roda os arquivos `tests/*.mysql.test.js`, que conferem o SQL dos repositórios contra o banco local, com o seed carregado. Eles usam o RAWG falso, sem rede. Criam contas `integ-...@teste.local`, empresas `integ-...`, jogos e um gênero de teste, e apagam tudo no fim. Os dados do seed são só lidos.
 
 Com a API no ar, abra `http://127.0.0.1:3000/health`. A resposta esperada é:
 
@@ -117,3 +123,12 @@ Se aparecer `503` com `DB_UNAVAILABLE`, o banco não está ligado ou o `.env` es
 - **Registro de outra empresa responde `404`**, para não revelar que existe. Toda consulta dos repositórios recebe o `companyId`.
 - **Ids inteiros** ([ADR 0008](../../docs/adr/0008-chaves-inteiras-com-auto-increment.md)). No caminho, `exigirId` aceita só inteiro maior que 0; no body, o id vem como número.
 - **Sair de uma empresa não é sair da conta**: as sessões que estavam nela ficam sem empresa ativa, e a pessoa escolhe outra.
+
+## Decisões dos jogos
+
+- **A ficha vem do RAWG, o anúncio vem de quem chama.** O `POST /games` recebe só o `rawg_id` e os preços. Nome, data, capa e gêneros são buscados pelo backend, com a chave que fica só no servidor ([src/clients/rawg.client.js](src/clients/rawg.client.js)).
+- **Falha do RAWG vira `502 RAWG_UNAVAILABLE`.** Isso vale para sem chave, sem resposta em 8 s, erro do RAWG e resposta que não é JSON. O motivo vai para o log, sem a chave. O anúncio não grava nada pela metade: a ficha é buscada antes da transação.
+- **Gêneros:** os do seed mantêm o nome em português. Um gênero novo do RAWG é criado na hora, com o nome em inglês (`INSERT ... ON DUPLICATE KEY UPDATE`).
+- **Preços vão como número na resposta.** O mysql2 devolve `DECIMAL` como texto (`"9.90"`), e o model converte. No body, preço em texto (`"9.90"`) é recusado.
+- **Regras de preço no `PATCH`** contam o preço que não foi enviado. O `CHECK` do banco é a segunda trava.
+- **Quem sai da empresa tem os anúncios dela retirados**, e eles somem da vitrine.

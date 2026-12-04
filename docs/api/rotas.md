@@ -110,9 +110,11 @@ Códigos usados até agora:
 | `EMAIL_ALREADY_USED` | 409 | E-mail já pertence a outra conta, inclusive desativada |
 | `ALREADY_MEMBER` | 409 | Adicionar à empresa quem já participa dela |
 | `LAST_ADMIN` | 409 | A operação deixaria uma empresa sem admin (remover o último admin, ou ele desativar a conta) |
-| `HAS_OPEN_LOAN` | 409 | Desativar conta, remover membro ou desativar empresa com aluguel em aberto |
+| `HAS_OPEN_LOAN` | 409 | Desativar conta, remover membro, desativar empresa ou retirar anúncio com aluguel em aberto |
 | `GAME_CURRENTLY_LOANED` | 409 | Desativar conta ou remover membro com jogo anunciado que está alugado agora |
+| `GAME_ALREADY_LISTED` | 409 | Anunciar um jogo que o usuário já anuncia na empresa ativa, inclusive anúncio retirado |
 | `INTERNAL_ERROR` | 500 | Erro inesperado |
+| `RAWG_UNAVAILABLE` | 502 | O RAWG não respondeu, demorou mais de 8 s, respondeu com erro, ou a chave do RAWG não está configurada no servidor |
 | `DB_UNAVAILABLE` | 503 | Só no `GET /health` |
 
 Os demais entram com as rotas que os usam.
@@ -139,16 +141,16 @@ Os demais entram com as rotas que os usam.
 | `GET` | `/members/:user_id` | Ver um membro. Implementada | Dono ou admin |
 | `PATCH` | `/members/:user_id` | Mudar o papel de um membro. Implementada | Admin |
 | `DELETE` | `/members/:user_id` | Remover um membro, ou sair da empresa. Implementada | Dono ou admin |
-| `GET` | `/rawg/games` | Buscar jogos no RAWG | Membro |
-| `GET` | `/games` | Listar jogos anunciados na empresa | Membro |
-| `GET` | `/games/:id` | Ver a ficha de um jogo | Membro |
-| `POST` | `/games` | Anunciar jogo a partir do RAWG | Membro |
-| `PATCH` | `/games/:id` | Alterar preços de aluguel e venda | Dono ou admin |
-| `PUT` | `/games/:id/genres` | Definir os gêneros de um jogo | Dono ou admin |
-| `PUT` | `/games/:id/cover` | Enviar a capa do jogo | Dono ou admin |
-| `DELETE` | `/games/:id` | Retirar o anúncio | Dono ou admin |
-| `GET` | `/genres` | Listar gêneros | Pública |
-| `GET` | `/genres/:id` | Ver um gênero | Pública |
+| `GET` | `/rawg/games` | Buscar jogos no RAWG. Implementada | Membro |
+| `GET` | `/games` | Listar jogos anunciados na empresa. Implementada | Membro |
+| `GET` | `/games/:id` | Ver a ficha de um jogo. Implementada | Membro |
+| `POST` | `/games` | Anunciar jogo a partir do RAWG. Implementada | Membro |
+| `PATCH` | `/games/:id` | Alterar preços de aluguel e venda. Implementada | Dono ou admin |
+| `PUT` | `/games/:id/genres` | Definir os gêneros de um jogo. Implementada | Dono ou admin |
+| `PUT` | `/games/:id/cover` | Enviar a capa do jogo (PR separado) | Dono ou admin |
+| `DELETE` | `/games/:id` | Retirar o anúncio. Implementada | Dono ou admin |
+| `GET` | `/genres` | Listar gêneros. Implementada | Pública |
+| `GET` | `/genres/:id` | Ver um gênero. Implementada | Pública |
 | `POST` | `/genres` | Cadastrar gênero a partir do RAWG | Admin da plataforma (pendente) |
 | `PATCH` | `/genres/:id` | Renomear gênero | Admin da plataforma (pendente) |
 | `DELETE` | `/genres/:id` | Excluir gênero | Admin da plataforma (pendente) |
@@ -473,28 +475,48 @@ Qualquer membro pode anunciar jogos **na empresa ativa**. O dono do anúncio é 
 
 Os dados de catálogo do jogo (`name`, `released_at`, `cover_url` e gêneros) vêm do RAWG, buscados pelo backend. O body só traz o que é do anúncio: os preços de aluguel e de venda. Isso evita ficha com nome digitado errado e mantém a chave do RAWG fora do frontend. A única exceção é a capa: o dono pode enviar a própria, que substitui a do RAWG ([`PUT /games/:id/cover`](#put-gamesidcover)).
 
+Formato do **jogo**, usado em todas as rotas de `/games`:
+
+```json
+{
+  "id": 1,
+  "rawg_id": 9767,
+  "name": "Hollow Knight",
+  "released_at": "2017-02-23",
+  "cover_url": "https://media.rawg.io/media/games/4cf/...jpg",
+  "rental_price": 9.9,
+  "sale_price": 79.9,
+  "owner": { "id": 2, "name": "Dani" },
+  "genres": [{ "id": 1, "name": "Ação" }, { "id": 2, "name": "Indie" }],
+  "created_at": "2026-12-04T14:12:50.000Z"
+}
+```
+
+`released_at` e `cover_url` podem vir `null` quando o RAWG não tem o dado. Os preços vão como número, ou `null` quando a modalidade não é oferecida.
+
 **Regras de preço**, que valem no cadastro e na alteração:
 
 - `rental_price` é o valor do aluguel **por mês** (30 dias). `sale_price` é o valor da venda.
 - Preço vazio (`null`) quer dizer que a modalidade não é oferecida.
 - Pelo menos um dos dois precisa estar preenchido.
-- Os preços preenchidos precisam ser maiores que 0, com até 2 casas decimais.
+- Os preços preenchidos precisam ser números (não texto) maiores que 0, com até 2 casas decimais, e até 99.999.999,99.
 - Com os dois preenchidos, `sale_price` precisa ser maior que `rental_price`.
 
 ### `GET /rawg/games`
 
 - **Objetivo:** buscar jogos no RAWG pelo nome, para o usuário escolher qual anunciar. O backend repassa a busca ao RAWG com a chave guardada no servidor.
 - **Acesso:** membro.
-- **Query:** `search` (obrigatório), `page`.
-- **Validações:** `search` obrigatório, com pelo menos 2 caracteres.
-- **Resposta:** para cada jogo, `rawg_id`, `name`, `released_at`, `cover_url` e `already_listed` (se o usuário logado já anuncia esse jogo na empresa ativa).
+- **Query:** `search` (obrigatório), `page` (padrão `1`). O RAWG devolve 20 jogos por página.
+- **Validações:** `search` obrigatório, com 2 a 100 caracteres. `page` inteiro maior que 0. Outro parâmetro retorna `400`.
+- **Resposta:** `{ "data": [...], "page": 1, "total": 16730 }`, em que `total` é quantos jogos o RAWG achou. Para cada jogo, `rawg_id`, `name`, `released_at`, `cover_url` e `already_listed` (se o usuário logado já anuncia esse jogo na empresa ativa, inclusive anúncio retirado: nos dois casos ele não pode anunciar de novo). Página depois da última volta lista vazia.
 
 | Status | Quando |
 |---|---|
 | `200` | Retorna os resultados do RAWG (pode ser lista vazia) |
-| `400` | `search` faltando ou curto demais |
+| `400` | `search` faltando, curto ou longo demais, ou `page` inválida |
 | `401` | Não há login válido |
-| `502` | O RAWG não respondeu ou respondeu com erro |
+| `403` | Sem empresa ativa (`NO_ACTIVE_COMPANY`) |
+| `502` | O RAWG não respondeu ou respondeu com erro (`RAWG_UNAVAILABLE`) |
 
 ### `GET /games`
 
@@ -507,7 +529,7 @@ Os dados de catálogo do jogo (`name`, `released_at`, `cover_url` e gêneros) v�
   - `owner_id` (opcional): só os jogos de um dono.
   - `page` e `limit`.
 - **Validações:** `genre_id` e `owner_id` precisam ser inteiros maiores que 0; `offer` só aceita `rental` ou `sale`. Anúncios retirados não aparecem.
-- **Resposta:** cada jogo traz o dono (`id` e `name`), `rental_price` e `sale_price`.
+- **Resposta:** lista paginada de jogos no [formato do jogo](#obras-jogos), em ordem de nome. Um `genre_id` ou `owner_id` que não existe na empresa só deixa a lista vazia.
 
 | Status | Quando |
 |---|---|
@@ -521,7 +543,7 @@ Os dados de catálogo do jogo (`name`, `released_at`, `cover_url` e gêneros) v�
 - **Objetivo:** ver a ficha completa de um jogo da empresa ativa.
 - **Acesso:** membro.
 - **Parâmetro:** `id` do jogo.
-- **Resposta:** dados do jogo, o dono (`id` e `name`), os dois preços e a lista de gêneros.
+- **Resposta:** o jogo no [formato do jogo](#obras-jogos).
 
 | Status | Quando |
 |---|---|
@@ -538,7 +560,7 @@ Os dados de catálogo do jogo (`name`, `released_at`, `cover_url` e gêneros) v�
 - **Body:**
 
   ```json
-  { "rawg_id": 3498, "rental_price": 12.50, "sale_price": 89.90 }
+  { "rawg_id": 9767, "rental_price": 9.90, "sale_price": 79.90 }
   ```
 
 - **Validações:**
@@ -547,16 +569,21 @@ Os dados de catálogo do jogo (`name`, `released_at`, `cover_url` e gêneros) v�
   - `owner_id` não é aceito: o dono é sempre quem está logado.
   - `name`, `released_at`, `cover_url` e gêneros não são aceitos: vêm do RAWG. A capa própria vai pela rota `PUT /games/:id/cover`.
   - O usuário não pode já anunciar esse `rawg_id` na empresa ativa, nem em anúncio retirado. Outro usuário, ou o mesmo usuário em outra empresa, pode anunciar o mesmo jogo.
-- **O que o backend faz:** busca a ficha no RAWG, grava o jogo com o dono e liga os gêneros. O gênero é encontrado pelo `rawg_id`. Os 19 gêneros do RAWG já estão cadastrados, com nome em português; se o RAWG criar um gênero novo, ele é cadastrado na hora com o nome em inglês, e pode ser traduzido pelo `PATCH /genres/:id`.
+- **O que o backend faz:**
+  - Confere primeiro se o usuário já anuncia o jogo, para não chamar o RAWG à toa.
+  - Busca a ficha no RAWG e grava o jogo com o dono, a empresa e os gêneros, numa transação.
+  - O gênero é encontrado pelo `rawg_id`. Os 19 gêneros do RAWG já estão cadastrados, com nome em português, e o nome não muda. Se o RAWG trouxer um gênero novo, ele é cadastrado na hora com o nome em inglês.
+  - Se dois anúncios do mesmo jogo chegarem ao mesmo tempo, o `UNIQUE (company_id, owner_id, rawg_id)` do banco barra o segundo, que recebe `409`.
 
 | Status | Quando |
 |---|---|
-| `201` | Jogo anunciado. Retorna a ficha com os gêneros |
+| `201` | Jogo anunciado. Retorna o jogo, com os gêneros |
 | `400` | Campo obrigatório faltando, preço inválido, nenhum preço, venda menor ou igual ao aluguel, ou campo não aceito |
 | `401` | Não há login válido |
+| `403` | Sem empresa ativa (`NO_ACTIVE_COMPANY`) |
 | `404` | `rawg_id` não existe no RAWG |
-| `409` | O usuário já anuncia esse jogo na empresa ativa |
-| `502` | O RAWG não respondeu ou respondeu com erro |
+| `409` | O usuário já anuncia esse jogo na empresa ativa (`GAME_ALREADY_LISTED`) |
+| `502` | O RAWG não respondeu ou respondeu com erro (`RAWG_UNAVAILABLE`). Nada é gravado |
 
 ### `PATCH /games/:id`
 
@@ -565,7 +592,7 @@ Os dados de catálogo do jogo (`name`, `released_at`, `cover_url` e gêneros) v�
 - **Parâmetro:** `id` do jogo.
 - **Body (opcionais, pelo menos um):** `rental_price`, `sale_price`.
 - **Validações:**
-  - O resultado final precisa seguir as [regras de preço](#obras-jogos): pelo menos um preço preenchido e venda maior que aluguel.
+  - O resultado final precisa seguir as [regras de preço](#obras-jogos), contando o preço que não foi enviado e continua como estava: pelo menos um preço preenchido e venda maior que aluguel.
   - Campos de catálogo, `rawg_id` e `owner_id` não são aceitos.
   - Mudar um preço não altera aluguéis e compras já feitos: cada aluguel guarda a mensalidade da inscrição, e cada compra guarda o valor pago.
   - Deixar de oferecer aluguel não encerra os aluguéis em aberto: eles seguem enquanto os meses forem pagos, até a devolução.
@@ -576,7 +603,7 @@ Os dados de catálogo do jogo (`name`, `released_at`, `cover_url` e gêneros) v�
 | `400` | Body vazio, preço inválido, os dois preços vazios, venda menor ou igual ao aluguel, ou campo não aceito |
 | `401` | Não há login válido |
 | `403` | Usuário logado não é o dono do jogo nem admin |
-| `404` | Jogo não existe ou o anúncio foi retirado |
+| `404` | Jogo não existe, o anúncio foi retirado ou é de outra empresa |
 
 ### `PUT /games/:id/genres`
 
@@ -599,11 +626,12 @@ Os dados de catálogo do jogo (`name`, `released_at`, `cover_url` e gêneros) v�
 | `400` | `genre_ids` faltando, fora do formato ou com repetição |
 | `401` | Não há login válido |
 | `403` | Usuário logado não é o dono do jogo nem admin |
-| `404` | Jogo não existe, ou algum gênero da lista não existe |
+| `404` | Jogo não existe ou é de outra empresa, ou algum gênero da lista não existe (a mensagem diz qual). Nesse caso nada muda |
 
 ### `PUT /games/:id/cover`
 
 - **Objetivo:** enviar a capa do jogo. A capa enviada **substitui** a do RAWG em `cover_url`.
+- **Situação:** fica para um PR separado, porque receber arquivo exige uma dependência nova e um volume no EasyPanel.
 - **Acesso:** dono do jogo ou admin.
 - **Parâmetro:** `id` do jogo.
 - **Body:** `multipart/form-data` com o arquivo no campo `cover`.
@@ -636,19 +664,19 @@ Os dados de catálogo do jogo (`name`, `released_at`, `cover_url` e gêneros) v�
 | `400` | `id` com formato inválido |
 | `401` | Não há login válido |
 | `403` | Usuário logado não é o dono do jogo nem admin |
-| `404` | Jogo não existe ou o anúncio já foi retirado |
-| `409` | O jogo tem aluguel em aberto |
+| `404` | Jogo não existe, o anúncio já foi retirado ou é de outra empresa |
+| `409` | O jogo tem aluguel em aberto (`HAS_OPEN_LOAN`) |
 
 ## Categorias (gêneros)
 
-Como os jogos, os gêneros vêm do RAWG (`rawg_id` é obrigatório e único). Os gêneros são **um catálogo único, igual para todas as empresas**, e não têm `company_id`. Os **19 gêneros do RAWG já estão cadastrados**, com o nome traduzido para português (lista em [`apps/api/db/README.md`](../../apps/api/db/README.md#gêneros)). As rotas abaixo servem para consultar e fazer ajustes.
+Como os jogos, os gêneros vêm do RAWG (`rawg_id` é obrigatório e único). Os gêneros são **um catálogo único, igual para todas as empresas**, e não têm `company_id`. Os **19 gêneros do RAWG já estão cadastrados**, com o nome traduzido para português (lista em [`apps/api/db/README.md`](../../apps/api/db/README.md#gêneros)). Por enquanto só as rotas de consulta existem. Criar, renomear e excluir esperam o admin da plataforma (ver [Pendências](#pendências)).
 
 ### `GET /genres`
 
 - **Objetivo:** listar os gêneros, por exemplo para montar o filtro da página.
 - **Acesso:** pública.
 - **Entrada:** nenhuma. Sem paginação, porque são poucos registros.
-- **Resposta:** cada gênero com `id` e `name`. A rota é pública e o catálogo é de todas as empresas, então ela não conta jogos: contar juntaria os anúncios de empresas diferentes. Os jogos de um gênero na empresa ativa ficam em `GET /games?genre_id=...`.
+- **Resposta:** `{ "data": [{ "id": 1, "rawg_id": 4, "name": "Ação" }, ...] }`. A rota é pública e o catálogo é de todas as empresas, então ela não conta jogos: contar juntaria os anúncios de empresas diferentes. Os jogos de um gênero na empresa ativa ficam em `GET /games?genre_id=...`.
 
 | Status | Quando |
 |---|---|
@@ -662,7 +690,7 @@ Como os jogos, os gêneros vêm do RAWG (`rawg_id` é obrigatório e único). Os
 
 | Status | Quando |
 |---|---|
-| `200` | Retorna o gênero |
+| `200` | Retorna o gênero (`id`, `rawg_id`, `name`) |
 | `400` | `id` com formato inválido |
 | `404` | Gênero não existe |
 
@@ -948,6 +976,7 @@ As rotas registram o aluguel, os meses pagos e a compra, mas não cobram nada: o
 
 - **Admin da plataforma:** o `admin` agora é por empresa, e ainda não existe um papel acima das empresas. Os gêneros são de todas as empresas, então criar, renomear e excluir gênero pelas rotas próprias fica esperando esse papel. Até lá, os 19 gêneros vêm do seed, e os novos do RAWG são criados sozinhos quando alguém anuncia um jogo.
 - **Convite para a empresa:** `POST /members` adiciona pelo e-mail de uma conta que já existe, sem a pessoa aceitar. A resposta `404` também mostra a um admin se um e-mail tem conta. Um convite com aceite fica para depois do MVP.
+- **Capa enviada pelo dono** (`PUT /games/:id/cover`): fica para um PR separado, com a dependência de upload e o volume no EasyPanel. Até lá, a capa é sempre a do RAWG.
 - **Reativação:** não há rota para reativar conta desativada, empresa desativada ou anúncio retirado. Por causa do `rawg_id` único por dono, quem retirou um anúncio não pode anunciar o mesmo jogo de novo.
 - **Tamanhos de campo:** os limites de caracteres (nome até 100, e-mail até 150, senha com no mínimo 8, gênero até 50) são uma sugestão inicial.
 - **Limite de tentativas de login:** ainda não existe. O custo do hash deixa o ataque de força bruta mais lento, mas um limite por IP ou por conta fica para depois do MVP ([ADR 0007](../adr/0007-hash-de-senha-com-scrypt.md)).
