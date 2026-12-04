@@ -1,7 +1,7 @@
 # ADR 0004 - Autenticação com sessão guardada no banco
 
 ## Status
-Aceito
+Aceito. A sessão passou a guardar a empresa ativa no [ADR 0009](0009-multi-tenant-com-empresas.md)
 
 ## Contexto
 Para anunciar, alugar ou comprar é preciso estar logado. As rotas (`docs/api/rotas.md`) já previam login por sessão guardada no banco, e a duração da sessão estava em aberto.

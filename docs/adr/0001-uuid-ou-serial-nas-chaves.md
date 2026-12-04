@@ -1,7 +1,7 @@
 # ADR 0001 - UUID ou serial nas chaves primárias
 
 ## Status
-Aceito
+Substituído pelo [ADR 0008](0008-chaves-inteiras-com-auto-increment.md)
 
 ## Contexto
 A modelagem inicial (`docs/architecture/modelagem-dados.md`) tem as tabelas `users`, `games`, `loans`, `genres` e `game_genres`. Todas as chaves primárias e estrangeiras dependem do tipo escolhido para o `id`, então a decisão precisa vir antes da primeira migration. Trocar depois exige migrar todas as FKs.
