@@ -1,8 +1,8 @@
-// Login, logout e reconhecimento da sessão (ADR 0004).
+// Login, logout, troca de empresa ativa e reconhecimento da sessão (ADR 0004 e 0009).
 
-import { randomBytes, createHash, randomUUID } from "node:crypto";
+import { randomBytes, createHash } from "node:crypto";
 import { naoAutenticado } from "../errors/app-error.js";
-import { formatarUsuario } from "../models/usuario.model.js";
+import { montarConta, exigirVinculo } from "./conta.js";
 
 export const DURACAO_SESSAO_MS = 3 * 60 * 60 * 1000; // igual ao "INTERVAL 3 HOUR" do schema
 
@@ -14,12 +14,16 @@ export function hashDoToken(token) {
 }
 
 export function criarAuthService({ repositorios, senha }) {
-  const { usuarios, sessoes } = repositorios;
+  const { usuarios, sessoes, empresas } = repositorios;
 
   return {
-    // Devolve o token (vai para o cookie) e o usuário. A mesma resposta 401 serve
-    // para e-mail inexistente, senha errada e conta desativada.
-    async entrar({ email, password }) {
+    // Devolve o token (vai para o cookie) e a conta com a empresa ativa. A mesma
+    // resposta 401 serve para e-mail inexistente, senha errada e conta desativada.
+    //
+    // Empresa ativa: a do companyId, se veio. Sem companyId, quem participa de
+    // uma empresa só entra direto nela; com várias (ou nenhuma), entra sem empresa
+    // e escolhe depois em PUT /auth/company.
+    async entrar({ email, password, companyId }) {
       const credenciais = await usuarios.buscarCredenciaisPorEmail(email);
       if (!credenciais) {
         await senha.gastarTempo(password);
@@ -29,19 +33,37 @@ export function criarAuthService({ repositorios, senha }) {
         throw credenciaisInvalidas();
       }
 
+      // Só depois da senha certa: a resposta não revela nada a quem não sabe a senha.
+      let empresaAtiva = null;
+      if (companyId !== undefined) {
+        empresaAtiva = (await exigirVinculo(repositorios, companyId, credenciais.id)).id;
+      } else {
+        const minhas = await empresas.listarDoUsuario(credenciais.id);
+        if (minhas.length === 1) {
+          empresaAtiva = minhas[0].id;
+        }
+      }
+
       const token = randomBytes(32).toString("hex");
       await sessoes.apagarVencidasDoUsuario(credenciais.id);
-      await sessoes.criar({ id: randomUUID(), userId: credenciais.id, tokenHash: hashDoToken(token) });
+      await sessoes.criar({ userId: credenciais.id, companyId: empresaAtiva, tokenHash: hashDoToken(token) });
 
-      const usuario = await usuarios.buscarPorId(credenciais.id);
-      return { token, usuario: formatarUsuario(usuario) };
+      return { token, conta: await montarConta(repositorios, credenciais.id, empresaAtiva) };
+    },
+
+    // PUT /auth/company: troca a empresa ativa sem sair da conta.
+    async trocarEmpresa(ator, sessaoId, companyId) {
+      await exigirVinculo(repositorios, companyId, ator.id);
+      await sessoes.trocarEmpresa(sessaoId, companyId);
+      return montarConta(repositorios, ator.id, companyId);
     },
 
     async sair(sessaoId) {
       await sessoes.apagar(sessaoId);
     },
 
-    // { sessaoId, usuario: { id, role } } ou null. Token em formato estranho nem vai ao banco.
+    // { sessaoId, usuario: { id }, empresa: { id, role } | null } ou null.
+    // Token em formato estranho nem vai ao banco.
     async reconhecer(token) {
       if (typeof token !== "string" || !FORMATO_TOKEN.test(token)) {
         return null;

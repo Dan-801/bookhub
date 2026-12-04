@@ -1,14 +1,9 @@
-// Usuário: validação do que chega nas rotas e formato do que sai.
-// Regras de docs/api/rotas.md, seção "Usuários".
+// Usuário (a conta da pessoa): validação do que chega nas rotas e formato do que sai.
+// Regras de docs/api/rotas.md, seções "Usuários" e "Login e empresa ativa".
+//
+// A conta não tem papel: o papel é por empresa, em company_users (ADR 0009).
 
-import {
-  exigirObjeto,
-  camposNaoAceitos,
-  lerPaginacao,
-  lancarSeHouver,
-} from "./validacao.js";
-
-export const PAPEIS = ["member", "admin"];
+import { exigirObjeto, camposNaoAceitos, lerIdDoBody, lancarSeHouver } from "./validacao.js";
 
 const NOME_MAX = 100; // users.name VARCHAR(100)
 const EMAIL_MAX = 150; // users.email VARCHAR(150)
@@ -31,9 +26,10 @@ export function validarCadastro(body) {
 }
 
 // POST /auth/login. Só confere que veio: formato errado é só "e-mail ou senha errados".
+// company_id é opcional: sem ele, quem tem uma empresa só entra direto nela.
 export function validarLogin(body) {
   exigirObjeto(body);
-  const problemas = camposNaoAceitos(body, ["email", "password"]);
+  const problemas = camposNaoAceitos(body, ["email", "password", "company_id"]);
 
   if (typeof body.email !== "string" || body.email.trim() === "") {
     problemas.push({ field: "email", message: "Obrigatório." });
@@ -41,17 +37,33 @@ export function validarLogin(body) {
   if (typeof body.password !== "string" || body.password === "") {
     problemas.push({ field: "password", message: "Obrigatório." });
   }
+  let companyId;
+  if ("company_id" in body) {
+    companyId = lerIdDoBody(body.company_id, "company_id", problemas);
+  }
 
   lancarSeHouver(problemas);
-  return { email: body.email.trim().toLowerCase(), password: body.password };
+  return { email: body.email.trim().toLowerCase(), password: body.password, companyId };
 }
 
-// PATCH /users/:id. Devolve só os campos enviados.
-// As regras que dependem de quem está logado (role só para admin, current_password
-// para trocar a própria senha) ficam no service.
+// PUT /auth/company
+export function validarTrocaDeEmpresa(body) {
+  exigirObjeto(body);
+  const problemas = camposNaoAceitos(body, ["company_id"]);
+  const companyId = lerIdDoBody(body.company_id, "company_id", problemas);
+  lancarSeHouver(problemas);
+  return companyId;
+}
+
+// PATCH /users/me. Devolve só os campos enviados.
+// A regra de current_password (obrigatória para trocar a senha) fica no service.
 export function validarAlteracao(body) {
   exigirObjeto(body);
-  const problemas = camposNaoAceitos(body, ["name", "email", "password", "current_password", "role"]);
+  const problemas = camposNaoAceitos(body, ["name", "email", "password", "current_password"]).map((p) =>
+    p.field === "role"
+      ? { field: "role", message: "O papel é por empresa: quem muda é um admin, em PATCH /members/:user_id." }
+      : p
+  );
   const alteracao = {};
 
   if ("name" in body) {
@@ -71,60 +83,44 @@ export function validarAlteracao(body) {
     }
     alteracao.current_password = body.current_password;
   }
-  if ("role" in body) {
-    if (!PAPEIS.includes(body.role)) {
-      problemas.push({ field: "role", message: "Precisa ser member ou admin." });
-    }
-    alteracao.role = body.role;
-  }
 
-  const mudancas = ["name", "email", "password", "role"].filter((campo) => campo in body);
+  const mudancas = ["name", "email", "password"].filter((campo) => campo in body);
   if (mudancas.length === 0 && problemas.length === 0) {
-    problemas.push({ field: "body", message: "Envie pelo menos um campo: name, email, password ou role." });
+    problemas.push({ field: "body", message: "Envie pelo menos um campo: name, email ou password." });
   }
 
   lancarSeHouver(problemas);
   return alteracao;
 }
 
-// GET /users
-export function validarFiltrosLista(query) {
-  const problemas = camposNaoAceitos(query, ["search", "role", "page", "limit"]);
-
-  let search = null;
-  if (query.search !== undefined) {
-    if (typeof query.search !== "string") {
-      problemas.push({ field: "search", message: "Envie um único texto." });
-    } else if (query.search.trim() !== "") {
-      search = query.search.trim();
-    }
-  }
-
-  let role = null;
-  if (query.role !== undefined) {
-    if (!PAPEIS.includes(query.role)) {
-      problemas.push({ field: "role", message: "Precisa ser member ou admin." });
-    } else {
-      role = query.role;
-    }
-  }
-
-  const paginacao = lerPaginacao(query, problemas);
-  lancarSeHouver(problemas);
-  return { search, role, ...paginacao };
-}
-
-// O que sai nas respostas. password_hash nunca aparece.
+// A conta, como sai no POST /users. password_hash nunca aparece.
 export function formatarUsuario(linha) {
   return {
     id: linha.id,
     name: linha.name,
     email: linha.email,
-    role: linha.role,
-    is_suspended: Boolean(linha.is_suspended),
     created_at: linha.created_at,
   };
 }
+
+// A conta com a empresa ativa da sessão: login, GET /users/me, PATCH /users/me e
+// PUT /auth/company. vinculo vem de empresas.buscarVinculo, ou null sem empresa ativa.
+export function formatarConta(usuario, vinculo) {
+  return {
+    ...formatarUsuario(usuario),
+    active_company: vinculo
+      ? {
+          id: vinculo.id,
+          name: vinculo.name,
+          role: vinculo.role,
+          is_suspended: Boolean(vinculo.is_suspended),
+        }
+      : null,
+  };
+}
+
+// Também usados por membro.model.js.
+export { lerEmail };
 
 function lerNome(valor, problemas) {
   if (typeof valor !== "string" || valor.trim() === "") {

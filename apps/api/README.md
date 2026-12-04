@@ -2,7 +2,7 @@
 
 Backend do STAYVILE.
 
-Responsável pelos anúncios de jogos (com a ficha vinda do RAWG), pelo aluguel como assinatura mensal e pelas compras. As rotas planejadas estão em [docs/api/rotas.md](../../docs/api/rotas.md).
+Responsável pelos anúncios de jogos (com a ficha vinda do RAWG), pelo aluguel como assinatura mensal e pelas compras. É **multi-tenant**: cada empresa tem os seus membros e dados, e a pessoa escolhe a empresa ativa no login ([ADR 0009](../../docs/adr/0009-multi-tenant-com-empresas.md)). As rotas planejadas estão em [docs/api/rotas.md](../../docs/api/rotas.md).
 
 **Stack:** Node.js 24 + Express 5 + mysql2, com o SQL escrito à mão ([ADR 0006](../../docs/adr/0006-node-express-mysql2-na-api.md)). Banco MySQL 8.4 ([ADR 0002](../../docs/adr/0002-mysql-como-banco.md)), com os scripts em [db/](db/).
 
@@ -11,24 +11,31 @@ Responsável pelos anúncios de jogos (com a ficha vinda do RAWG), pelo aluguel 
 | Método | Caminho | O que faz |
 |---|---|---|
 | `GET` | `/health` | Diz se a API está no ar e se consegue falar com o banco (`200` ou `503`) |
-| `POST` | `/users` | Cria uma conta (sempre `member`) |
-| `POST` | `/auth/login` | Entra na conta e devolve o cookie de sessão (vale 3h) |
+| `POST` | `/users` | Cria uma conta, ainda sem empresa |
+| `GET` | `/users/me` | Mostra quem está logado e a empresa ativa (papel e `is_suspended` nela) |
+| `PATCH` | `/users/me` | Altera nome, e-mail ou senha da própria conta |
+| `DELETE` | `/users/me` | Desativa a própria conta, retira os anúncios e encerra as sessões |
+| `POST` | `/auth/login` | Entra na conta, escolhendo a empresa (`company_id` opcional), e devolve o cookie de sessão (vale 3h) |
+| `PUT` | `/auth/company` | Troca a empresa ativa da sessão |
 | `POST` | `/auth/logout` | Encerra a sessão atual |
-| `GET` | `/users/me` | Mostra quem está logado, com `is_suspended` |
-| `GET` | `/users` | Lista as contas, com busca e paginação (só admin) |
-| `GET` | `/users/:id` | Mostra uma conta (o dono ou um admin) |
-| `PATCH` | `/users/:id` | Altera nome, e-mail, senha ou papel (o dono ou um admin) |
-| `DELETE` | `/users/:id` | Desativa a conta, retira os anúncios e encerra as sessões |
+| `POST` | `/companies` | Cria uma empresa; quem cria vira admin |
+| `GET` | `/companies` | Lista as empresas de quem está logado, com o papel em cada uma |
+| `GET` `PATCH` `DELETE` | `/companies/:id` | Vê, renomeia ou desativa uma empresa (alterar só o admin dela) |
+| `GET` `POST` | `/members` | Lista ou adiciona membros da empresa ativa (só admin) |
+| `GET` `PATCH` `DELETE` | `/members/:user_id` | Vê um membro, muda o papel dele (admin) ou remove (admin, ou a própria pessoa saindo) |
 
 O que cada rota valida e responde está em [docs/api/rotas.md](../../docs/api/rotas.md#usuários). As demais rotas entram nos próximos PRs: jogos e gêneros, aluguéis e compras.
 
 ### Como testar o login
 
-As contas do `seed.sql` não entram: a senha delas é só um marcador. Crie uma conta pela rota e, se precisar de um admin, promova pelo banco:
+As contas do `seed.sql` não entram: a senha delas é só um marcador. Para testar, pelo Postman ou outro cliente que guarde o cookie:
 
-```sql
-UPDATE users SET role = 'admin' WHERE email = 'seu-email@exemplo.com';
-```
+1. `POST /users` com nome, e-mail e senha.
+2. `POST /auth/login` com o e-mail e a senha. A conta ainda não tem empresa, então `active_company` vem `null`.
+3. `POST /companies` com `{ "name": "Minha Locadora" }`. Quem cria vira admin.
+4. `PUT /auth/company` com o `id` devolvido. Agora as rotas de `/members` funcionam.
+
+Para colocar outra pessoa na empresa, ela cria a conta (`POST /users`) e um admin faz `POST /members` com o e-mail dela.
 
 O cookie da sessão (`stayvile_sessao`) é `Secure`. O navegador só o aceita por HTTPS, com exceção de `http://localhost` e `http://127.0.0.1`.
 
@@ -50,7 +57,7 @@ routes → middlewares → controllers → services → repositories → models
 | [src/models/](src/models/) | Entidades e schemas |
 | [src/config/](src/config/) | Variáveis de ambiente e conexão com o banco |
 | [src/errors/](src/errors/) | `AppError`: os erros previstos nas rotas (status, código e mensagem) |
-| [tests/](tests/) | Testes automatizados do backend. [tests/apoio/](tests/apoio/) tem os repositórios em memória usados no lugar do MySQL |
+| [tests/](tests/) | Testes automatizados do backend. [tests/apoio/](tests/apoio/) tem os repositórios em memória usados no lugar do MySQL e os atalhos para subir a API nos testes |
 
 Arquivos de entrada:
 
@@ -77,7 +84,7 @@ npm test        # roda os testes (não precisa de MySQL ligado)
 npm run test:mysql  # roda o teste de integração com o MySQL local (lê o .env)
 ```
 
-O `npm test` é o que roda no CI. O `test:mysql` confere o SQL dos repositórios contra o banco local, com o seed carregado. Ele cria contas `integ-...@teste.local` e apaga todas no fim.
+O `npm test` é o que roda no CI. O `test:mysql` confere o SQL dos repositórios contra o banco local, com o seed carregado. Ele cria contas `integ-...@teste.local` e empresas `integ-...`, e apaga tudo no fim. Os dados do seed são só lidos.
 
 Com a API no ar, abra `http://127.0.0.1:3000/health`. A resposta esperada é:
 
@@ -99,6 +106,14 @@ Se aparecer `503` com `DB_UNAVAILABLE`, o banco não está ligado ou o `.env` es
 
 - **Sessão no banco, cookie de 3h** ([ADR 0004](../../docs/adr/0004-autenticacao-sessao-no-banco.md)). No banco fica só o hash SHA-256 do token. O login apaga as sessões vencidas daquele usuário.
 - **Senha com scrypt, do próprio Node** ([ADR 0007](../../docs/adr/0007-hash-de-senha-com-scrypt.md)), sem dependência nova.
-- **Ordem das respostas de erro:** formato inválido (`400`), depois permissão (`403`), depois existência (`404`). Assim, um membro que tenta ver outra conta recebe `403`, mesmo que ela não exista, e não descobre quais ids existem.
+- **Ordem das respostas de erro:** formato inválido (`400`), depois permissão (`403`), depois existência (`404`). Assim, um membro que tenta ver outro membro recebe `403`, mesmo que ele não exista, e não descobre quais ids existem.
 - **E-mail repetido** é barrado pelo `UNIQUE` do banco, e a API só traduz o erro para `409`. Isso vale mesmo com dois cadastros ao mesmo tempo.
 - **Troca de senha e desativação rodam em transação**: a alteração e o encerramento das sessões são gravados juntos, ou nenhum dos dois.
+
+## Decisões do multi-tenant
+
+- **A empresa ativa fica na sessão** (`sessions.company_id`), e as rotas não levam a empresa no caminho ([ADR 0009](../../docs/adr/0009-multi-tenant-com-empresas.md)). O middleware `exigirLogin` coloca em `req.empresa` a empresa ativa e o papel nela; `exigirEmpresa` barra quem não escolheu (`403 NO_ACTIVE_COMPANY`); `exigirAdmin` confere o papel **na empresa ativa**.
+- **O papel é lido do banco a cada requisição**, junto com a sessão. Promover, rebaixar ou remover alguém vale na hora, sem esperar novo login.
+- **Registro de outra empresa responde `404`**, para não revelar que existe. Toda consulta dos repositórios recebe o `companyId`.
+- **Ids inteiros** ([ADR 0008](../../docs/adr/0008-chaves-inteiras-com-auto-increment.md)). No caminho, `exigirId` aceita só inteiro maior que 0; no body, o id vem como número.
+- **Sair de uma empresa não é sair da conta**: as sessões que estavam nela ficam sem empresa ativa, e a pessoa escolhe outra.

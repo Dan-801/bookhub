@@ -6,6 +6,7 @@ export function rotasAuth({ authService, exigirLogin }) {
   const router = Router();
 
   router.post("/auth/login", controller.entrar);
+  router.put("/auth/company", exigirLogin, controller.trocarEmpresa);
   router.post("/auth/logout", exigirLogin, controller.sair);
 
   return router;

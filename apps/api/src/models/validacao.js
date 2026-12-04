@@ -6,18 +6,30 @@
 
 import { erroDeValidacao } from "../errors/app-error.js";
 
-// Qualquer versão de UUID: a API gera v4, mas o seed usa o UUID() do MySQL (v1).
-const FORMATO_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Chaves INT UNSIGNED AUTO_INCREMENT (ADR 0008): de 1 até 4294967295.
+const ID_MAXIMO = 4294967295;
 
-export function ehUuid(valor) {
-  return typeof valor === "string" && FORMATO_UUID.test(valor);
+export function ehId(valor) {
+  return Number.isInteger(valor) && valor >= 1 && valor <= ID_MAXIMO;
 }
 
 // "id com formato inválido no caminho retorna 400" (rotas.md, Regras gerais).
-export function exigirUuid(valor, campo = "id") {
-  if (!ehUuid(valor)) {
-    throw erroDeValidacao([{ field: campo, message: "Precisa ser um UUID." }]);
+// No caminho o id chega como texto: "12" vale; "abc", "0", "-1", "1.5" e "012" não.
+export function exigirId(valor, campo = "id") {
+  const numero = Number(valor);
+  if (typeof valor !== "string" || !/^[1-9]\d*$/.test(valor) || !ehId(numero)) {
+    throw erroDeValidacao([{ field: campo, message: "Precisa ser um número inteiro maior que 0." }]);
   }
+  return numero;
+}
+
+// No body JSON o id vem como número: 12 vale; "12", 0 e 1.5 não.
+export function lerIdDoBody(valor, campo, problemas) {
+  if (!ehId(valor)) {
+    problemas.push({ field: campo, message: "Precisa ser um número inteiro maior que 0." });
+    return undefined;
+  }
+  return valor;
 }
 
 // O body precisa ser um objeto JSON. Sem Content-Type JSON, o Express deixa req.body vazio.
