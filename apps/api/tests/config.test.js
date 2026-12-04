@@ -24,6 +24,11 @@ describe("carregarConfig", () => {
     assert.throws(() => carregarConfig({ DB_HOST: "127.0.0.1" }), /DB_NAME, DB_USER, DB_PASSWORD/);
   });
 
+  it("RAWG_API_KEY é opcional: vazia vira null, preenchida passa adiante", () => {
+    assert.equal(carregarConfig(MINIMO).rawg.apiKey, null);
+    assert.equal(carregarConfig({ ...MINIMO, RAWG_API_KEY: "abc" }).rawg.apiKey, "abc");
+  });
+
   it("falha com porta inválida", () => {
     assert.throws(() => carregarConfig({ ...MINIMO, PORT: "abc" }), /PORT precisa ser um número/);
     assert.throws(() => carregarConfig({ ...MINIMO, DB_PORT: "70000" }), /DB_PORT precisa ser um número/);

@@ -2,6 +2,8 @@
 //
 // Toda consulta recebe o companyId: um membro de outra empresa nunca aparece.
 
+import { escaparLike } from "./sql.js";
+
 const COLUNAS = `
   cu.user_id, u.name, u.email, cu.role, cu.created_at AS joined_at,
   EXISTS (
@@ -80,9 +82,4 @@ export function criarMembrosRepository(db) {
       );
     },
   };
-}
-
-// No LIKE, % e _ são curingas. Quem busca "100%" quer o texto "100%", não "100 e qualquer coisa".
-function escaparLike(texto) {
-  return texto.replace(/[\\%_]/g, (caractere) => `\\${caractere}`);
 }

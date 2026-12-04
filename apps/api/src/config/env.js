@@ -29,6 +29,11 @@ export function carregarConfig(env = process.env) {
       // Opcional: caminho do ca.pem do MySQL, para a API conferir o certificado do banco.
       sslCa: env.DB_SSL_CA || null,
     },
+    rawg: {
+      // Opcional para a API subir: sem ela, só as rotas que consultam o RAWG
+      // (buscar e anunciar jogo) respondem 502. O resto funciona normalmente.
+      apiKey: env.RAWG_API_KEY || null,
+    },
   };
 }
 

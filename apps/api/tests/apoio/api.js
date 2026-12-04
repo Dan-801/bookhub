@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { criarApp } from "../../src/app.js";
 import { criarSenhaService } from "../../src/services/senha.service.js";
 import { criarRepositoriosEmMemoria } from "./repositorios-memoria.js";
+import { criarRawgFalso } from "./rawg-falso.js";
 
 export const SENHA = "senha-forte-123";
 
@@ -13,7 +14,8 @@ const senha = criarSenhaService({ custo: { N: 2 ** 10, r: 8, p: 1 } });
 
 export async function iniciarApi() {
   const { repositorios, controle } = criarRepositoriosEmMemoria();
-  const servidor = criarApp({ db: null, repositorios, senha }).listen(0, "127.0.0.1");
+  const rawg = criarRawgFalso();
+  const servidor = criarApp({ db: null, repositorios, senha, rawg }).listen(0, "127.0.0.1");
   await new Promise((resolve) => servidor.once("listening", resolve));
   const url = `http://127.0.0.1:${servidor.address().port}`;
 
@@ -88,9 +90,16 @@ export async function iniciarApi() {
     return { empresa, ana, bruno };
   }
 
+  // Anuncia um jogo do RAWG falso na empresa ativa de quem chamou. Devolve a ficha.
+  async function anunciar(cookie, rawgId, precos = { rental_price: 9.9, sale_price: 79.9 }) {
+    return (await esperar(201, "POST", "/games", { cookie, body: { rawg_id: rawgId, ...precos } })).corpo;
+  }
+
   return {
     url,
     controle,
+    rawg,
+    anunciar,
     chamar,
     esperar,
     cadastrar,
