@@ -1,7 +1,7 @@
 // Repositórios em memória, com os mesmos métodos de src/repositories/.
 //
 // Deixam testar as rotas e as regras sem MySQL. O SQL de verdade é conferido
-// em tests/integracao.mysql.test.js, contra o banco local.
+// nos testes tests/*.mysql.test.js, contra o banco local.
 
 function erroDeEmailRepetido() {
   return Object.assign(new Error("Duplicate entry for key 'users.uq_users_email'"), { code: "ER_DUP_ENTRY" });
@@ -27,9 +27,13 @@ export function criarRepositoriosEmMemoria() {
     ].map(([id, rawg_id, name]) => [id, { id, rawg_id, name }])
   );
   const jogosComAluguelEmAberto = new Set(); // ids de jogo
-  const proximo = { usuario: 1, empresa: 1, sessao: 1, jogo: 1, genero: 6 };
+  const alugueis = new Map(); // id -> { id, company_id, user_id, game_id, loaned_at, returned_at, rental_price }
+  const pagamentos = []; // { id, company_id, loan_id, period_number, period_start, period_end, amount, paid_at, marked_by }
+  const compras = new Map(); // id -> { id, company_id, user_id, game_id, loan_id, sale_price, purchased_at }
+  const proximo = { usuario: 1, empresa: 1, sessao: 1, jogo: 1, genero: 6, aluguel: 1, pagamento: 1, compra: 1 };
 
-  // Situações que no banco dependem de aluguéis e jogos (ainda sem rotas).
+  // Atalhos para montar situações sem passar pelas rotas de aluguel (usados nos
+  // testes de usuários, membros e empresas). Somam-se aos aluguéis de verdade.
   // Todas por "empresa:usuario", porque no banco tudo isso é por empresa.
   const suspensos = new Set();
   const comAluguelEmAberto = new Set();
@@ -49,6 +53,54 @@ export function criarRepositoriosEmMemoria() {
     const v = vinculos.get(chave(companyId, userId));
     return v && !v.deleted_at && empresaAtiva(companyId) && usuarioAtivo(userId) ? v : null;
   };
+  // A mesma conta da view loans_status (ADR 0005).
+  const DIA = 24 * 60 * 60 * 1000;
+  const pagamentosDe = (loanId) => pagamentos.filter((p) => p.loan_id === loanId);
+  const calcular = (l) => {
+    const meses = pagamentosDe(l.id);
+    const paidUntil = meses.length ? new Date(Math.max(...meses.map((p) => p.period_end.getTime()))) : null;
+    const prazo = paidUntil ? new Date(paidUntil.getTime() - 3 * DIA) : null;
+    let status;
+    if (l.returned_at) status = "returned";
+    else if (!paidUntil) status = "pending_payment";
+    else if (Date.now() < prazo.getTime()) status = "active";
+    else status = "payment_overdue";
+    return { status, months_paid: meses.length || null, paid_until: paidUntil, renewal_deadline: prazo };
+  };
+  const abertos = () => [...alugueis.values()].filter((l) => !l.returned_at);
+  const suspenso = (companyId, userId) =>
+    suspensos.has(chave(companyId, userId)) ||
+    [...alugueis.values()].some(
+      (l) => l.company_id === companyId && l.user_id === userId && calcular(l).status === "payment_overdue"
+    );
+  const comoAluguel = (l) => {
+    const jogo = jogos.get(l.game_id);
+    return {
+      id: l.id,
+      ...calcular(l),
+      game_id: l.game_id,
+      game_name: jogo.name,
+      user_id: l.user_id,
+      user_name: usuarios.get(l.user_id).name,
+      owner_id: jogo.owner_id,
+      owner_name: usuarios.get(jogo.owner_id).name,
+      rental_price: l.rental_price,
+      loaned_at: l.loaned_at,
+      returned_at: l.returned_at,
+    };
+  };
+  const comoPagamento = (p) => ({ ...p, marked_by_name: usuarios.get(p.marked_by).name });
+  const comoCompra = (c) => {
+    const jogo = jogos.get(c.game_id);
+    return {
+      ...c,
+      game_name: jogo.name,
+      user_name: usuarios.get(c.user_id).name,
+      owner_id: jogo.owner_id,
+      owner_name: usuarios.get(jogo.owner_id).name,
+    };
+  };
+  const paginar = (lista, limit, offset) => ({ linhas: lista.slice(offset, offset + limit), total: lista.length });
   const publico = (u) => ({ id: u.id, name: u.name, email: u.email, created_at: u.created_at });
   const comoVinculo = (v) => {
     const c = empresas.get(v.company_id);
@@ -57,7 +109,7 @@ export function criarRepositoriosEmMemoria() {
       name: c.name,
       created_at: c.created_at,
       role: v.role,
-      is_suspended: suspensos.has(chave(v.company_id, v.user_id)) ? 1 : 0,
+      is_suspended: suspenso(v.company_id, v.user_id) ? 1 : 0,
     };
   };
   const comoMembro = (v) => {
@@ -68,7 +120,7 @@ export function criarRepositoriosEmMemoria() {
       email: u.email,
       role: v.role,
       joined_at: v.created_at,
-      is_suspended: suspensos.has(chave(v.company_id, v.user_id)) ? 1 : 0,
+      is_suspended: suspenso(v.company_id, v.user_id) ? 1 : 0,
     };
   };
   const membrosDa = (companyId) =>
@@ -125,10 +177,19 @@ export function criarRepositoriosEmMemoria() {
         Object.assign(u, campos);
       },
       async temAluguelEmAberto(id, companyId = null) {
-        return casa(comAluguelEmAberto, id, companyId);
+        return (
+          casa(comAluguelEmAberto, id, companyId) ||
+          abertos().some((l) => l.user_id === id && (companyId === null || l.company_id === companyId))
+        );
       },
       async temJogoAlugadoPorOutro(id, companyId = null) {
-        return casa(comJogoAlugadoPorOutro, id, companyId);
+        return (
+          casa(comJogoAlugadoPorOutro, id, companyId) ||
+          abertos().some((l) => {
+            const jogo = jogos.get(l.game_id);
+            return jogo.owner_id === id && l.user_id !== id && (companyId === null || jogo.company_id === companyId);
+          })
+        );
       },
       async ehUnicoAdminDeAlgumaEmpresa(id) {
         return [...vinculos.values()].some(
@@ -169,7 +230,7 @@ export function criarRepositoriosEmMemoria() {
         if (c) c.name = name;
       },
       async temAluguelEmAberto(id) {
-        return [...comAluguelEmAberto].some((k) => k.startsWith(`${id}:`));
+        return [...comAluguelEmAberto].some((k) => k.startsWith(`${id}:`)) || abertos().some((l) => l.company_id === id);
       },
       async desativar(id) {
         const c = empresaAtiva(id);
@@ -341,7 +402,10 @@ export function criarRepositoriosEmMemoria() {
         }
       },
       async temAluguelEmAberto(companyId, id) {
-        return jogos.get(id)?.company_id === companyId && jogosComAluguelEmAberto.has(id);
+        return (
+          jogos.get(id)?.company_id === companyId &&
+          (jogosComAluguelEmAberto.has(id) || abertos().some((l) => l.game_id === id))
+        );
       },
       async retirar(companyId, id) {
         const j = jogos.get(id);
@@ -370,6 +434,134 @@ export function criarRepositoriosEmMemoria() {
       },
     },
 
+    alugueis: {
+      async listar({ companyId, visivelPara, status, userId, gameId, limit, offset }) {
+        const lista = [...alugueis.values()]
+          .filter((l) => l.company_id === companyId)
+          .map(comoAluguel)
+          .filter((a) => !visivelPara || a.user_id === visivelPara || a.owner_id === visivelPara)
+          .filter((a) => !status || a.status === status)
+          .filter((a) => !userId || a.user_id === userId)
+          .filter((a) => !gameId || a.game_id === gameId)
+          .sort((a, b) => b.loaned_at - a.loaned_at || b.id - a.id);
+        return paginar(lista, limit, offset);
+      },
+      async buscar(companyId, id) {
+        const l = alugueis.get(id);
+        return l && l.company_id === companyId ? comoAluguel(l) : null;
+      },
+      async temAbertoDoJogo(companyId, userId, gameId) {
+        return abertos().some((l) => l.company_id === companyId && l.user_id === userId && l.game_id === gameId);
+      },
+      async inserir({ companyId, userId, gameId, rentalPrice }) {
+        if (await repositorios.alugueis.temAbertoDoJogo(companyId, userId, gameId)) {
+          throw Object.assign(new Error("Duplicate entry for key 'loans.uq_loans_um_aberto'"), { code: "ER_DUP_ENTRY" });
+        }
+        const id = proximo.aluguel++;
+        alugueis.set(id, {
+          id,
+          company_id: companyId,
+          user_id: userId,
+          game_id: gameId,
+          loaned_at: new Date(),
+          returned_at: null,
+          rental_price: rentalPrice,
+        });
+        return id;
+      },
+      async travar(companyId, id) {
+        const l = alugueis.get(id);
+        return l && l.company_id === companyId ? { id, returned_at: l.returned_at, rental_price: l.rental_price } : null;
+      },
+      async ultimoPagamento(loanId) {
+        const ultimo = pagamentosDe(loanId).sort((a, b) => b.period_number - a.period_number)[0];
+        return ultimo
+          ? {
+              period_number: ultimo.period_number,
+              period_end: ultimo.period_end,
+              ainda_nao_comecou: ultimo.period_start.getTime() > Date.now(),
+            }
+          : null;
+      },
+      async inserirPagamento({ companyId, loanId, periodNumber, periodStart, amount, markedBy }) {
+        if (pagamentosDe(loanId).some((p) => p.period_number === periodNumber)) {
+          throw Object.assign(new Error("Duplicate entry for key 'loan_payments.uq_loan_payments_mes'"), {
+            code: "ER_DUP_ENTRY",
+          });
+        }
+        const inicio = periodStart ?? new Date();
+        const id = proximo.pagamento++;
+        pagamentos.push({
+          id,
+          company_id: companyId,
+          loan_id: loanId,
+          period_number: periodNumber,
+          period_start: inicio,
+          period_end: new Date(inicio.getTime() + 30 * DIA),
+          amount,
+          paid_at: new Date(),
+          marked_by: markedBy,
+        });
+        return id;
+      },
+      async buscarPagamento(id) {
+        const p = pagamentos.find((x) => x.id === id);
+        return p ? comoPagamento(p) : null;
+      },
+      async listarPagamentos(loanId) {
+        return pagamentosDe(loanId)
+          .sort((a, b) => a.period_number - b.period_number)
+          .map(comoPagamento);
+      },
+      async encerrar(companyId, id) {
+        const l = alugueis.get(id);
+        if (!l || l.company_id !== companyId || l.returned_at) return false;
+        l.returned_at = new Date();
+        return true;
+      },
+      async travarAbertoDoJogo(companyId, userId, gameId) {
+        return (
+          abertos().find((l) => l.company_id === companyId && l.user_id === userId && l.game_id === gameId)?.id ?? null
+        );
+      },
+    },
+
+    compras: {
+      async listar({ companyId, visivelPara, userId, gameId, limit, offset }) {
+        const lista = [...compras.values()]
+          .filter((c) => c.company_id === companyId)
+          .map(comoCompra)
+          .filter((c) => !visivelPara || c.user_id === visivelPara || c.owner_id === visivelPara)
+          .filter((c) => !userId || c.user_id === userId)
+          .filter((c) => !gameId || c.game_id === gameId)
+          .sort((a, b) => b.purchased_at - a.purchased_at || b.id - a.id);
+        return paginar(lista, limit, offset);
+      },
+      async buscar(companyId, id) {
+        const c = compras.get(id);
+        return c && c.company_id === companyId ? comoCompra(c) : null;
+      },
+      async jaComprou(companyId, userId, gameId) {
+        return [...compras.values()].some((c) => c.company_id === companyId && c.user_id === userId && c.game_id === gameId);
+      },
+      async inserir({ companyId, userId, gameId, loanId, salePrice }) {
+        if ([...compras.values()].some((c) => c.user_id === userId && c.game_id === gameId)) {
+          throw Object.assign(new Error("Duplicate entry for key 'purchases.uq_purchases_user_game'"), { code: "ER_DUP_ENTRY" });
+        }
+        const id = proximo.compra++;
+        compras.set(id, {
+          id,
+          company_id: companyId,
+          user_id: userId,
+          game_id: gameId,
+          loan_id: loanId,
+          sale_price: salePrice,
+          purchased_at: new Date(),
+        });
+        return id;
+      },
+    },
+
     // Em memória não há o que desfazer: só repassa os mesmos repositórios.
     async emTransacao(fn) {
       return fn(repositorios);
@@ -388,6 +580,20 @@ export function criarRepositoriosEmMemoria() {
     jogosRetirados,
     chave,
     abrirAluguelDoJogo: (gameId) => jogosComAluguelEmAberto.add(gameId),
+    alugueis,
+    pagamentos,
+    compras,
+    // Faz o tempo passar para um aluguel: recua a inscrição e os meses pagos em `dias`.
+    envelhecerAluguel(loanId, dias) {
+      const recuo = dias * DIA;
+      const l = alugueis.get(loanId);
+      l.loaned_at = new Date(l.loaned_at.getTime() - recuo);
+      for (const p of pagamentosDe(loanId)) {
+        p.period_start = new Date(p.period_start.getTime() - recuo);
+        p.period_end = new Date(p.period_end.getTime() - recuo);
+        p.paid_at = new Date(p.paid_at.getTime() - recuo);
+      }
+    },
     suspender: (companyId, userId) => suspensos.add(chave(companyId, userId)),
     abrirAluguel: (companyId, userId) => comAluguelEmAberto.add(chave(companyId, userId)),
     alugarJogoDe: (companyId, userId) => comJogoAlugadoPorOutro.add(chave(companyId, userId)),

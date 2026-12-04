@@ -23,6 +23,19 @@ export function exigirId(valor, campo = "id") {
   return numero;
 }
 
+// Na query string o id chega como texto, como no caminho. Ausente = null.
+export function lerIdDaQuery(valor, campo, problemas) {
+  if (valor === undefined) {
+    return null;
+  }
+  const numero = Number(valor);
+  if (typeof valor !== "string" || !/^[1-9]\d*$/.test(valor) || !ehId(numero)) {
+    problemas.push({ field: campo, message: "Precisa ser um número inteiro maior que 0." });
+    return null;
+  }
+  return numero;
+}
+
 // No body JSON o id vem como número: 12 vale; "12", 0 e 1.5 não.
 export function lerIdDoBody(valor, campo, problemas) {
   if (!ehId(valor)) {
@@ -70,4 +83,9 @@ export function lancarSeHouver(problemas) {
   if (problemas.length > 0) {
     throw erroDeValidacao(problemas);
   }
+}
+
+// Rotas que não recebem body (pagar um mês, devolver).
+export function erroCorpoNaoAceito() {
+  return erroDeValidacao([{ field: "body", message: "Esta rota não recebe body." }]);
 }
