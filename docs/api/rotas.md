@@ -6,34 +6,37 @@ O objetivo é deixar claro o que cada rota recebe, o que valida e o que responde
 
 A STAYVILE funciona como um marketplace: qualquer usuário anuncia os próprios jogos e escolhe se oferece cada um para **alugar** (assinatura mensal, ver [ADR 0005](../adr/0005-aluguel-como-assinatura-mensal.md)), para **vender** (valor maior, vitalício) ou as duas coisas. Os jogos são digitais, então não há controle de cópias. No texto, aluguel e empréstimo são a mesma coisa; o recurso continua se chamando `/loans`.
 
+A STAYVILE é **multi-tenant** ([ADR 0009](../adr/0009-multi-tenant-com-empresas.md)): cada empresa (uma locadora, um clube, uma loja) tem os seus membros, anúncios, aluguéis e compras, separados das outras empresas. A mesma pessoa pode participar de várias empresas, com um papel em cada uma.
+
 ## Entidades da entrega e onde estão na STAYVILE
 
 A STAYVILE é uma biblioteca de jogos, então algumas entidades do BookHub têm outro nome aqui.
 
 | Entidade da entrega | Na STAYVILE | Recurso | Tabela |
 |---|---|---|---|
-| Usuários | Usuários | `/users`, `/auth` | `users` |
+| Usuários | Usuários | `/users`, `/auth` | `users`, `sessions` |
 | Obras | Jogos | `/games` | `games` |
 | Categorias | Gêneros | `/genres` | `genres`, `game_genres` |
-| Empresas | Fora do MVP | — | — |
-| Relação entre usuários e empresas | Fora do MVP | — | — |
+| Empresas | Empresas | `/companies` | `companies` |
+| Relação entre usuários e empresas | Membros da empresa | `/members`, `PUT /auth/company` | `company_users` |
 | *(além da entrega)* | Aluguéis (empréstimos) | `/loans` | `loans`, `loan_payments` |
 | *(além da entrega)* | Compras | `/purchases` | `purchases` |
 
 - **Gêneros entram no MVP** por causa desta entrega.
 - **Aluguéis e compras** não estão na lista da entrega, mas são o centro do MVP (inscrever no aluguel, registrar os pagamentos, devolver e comprar). Sem eles o backend não fica planejado.
-- **Empresas** ficam de fora por enquanto. O motivo e o impacto de incluir depois estão em [Fora do escopo do MVP](#fora-do-escopo-do-mvp).
+- **Empresas e membros** entraram depois da avaliação de 03/12/2026. O papel (`member` ou `admin`) é por empresa, em `company_users`, e não fica mais em `users` ([ADR 0009](../adr/0009-multi-tenant-com-empresas.md)).
 
 ## Regras gerais
 
 Valem para todas as rotas, salvo quando a rota disser outra coisa.
 
 - **Formato:** corpo da requisição e da resposta em JSON. Datas em ISO 8601, em UTC (ex.: `2026-11-04T14:30:00Z`).
-- **IDs:** UUID (ver [ADR 0001](../adr/0001-uuid-ou-serial-nas-chaves.md)). Um ID com formato inválido no caminho retorna `400`.
-- **Registro inexistente:** um ID no caminho ou no body que não existe, ou que aponta para um registro desativado (`deleted_at` preenchido), retorna `404`.
+- **IDs:** números inteiros gerados pelo banco ([ADR 0008](../adr/0008-chaves-inteiras-com-auto-increment.md)). No caminho, um id que não seja inteiro maior que 0 (`abc`, `0`, `1.5`) retorna `400`. No body, o id vai como número (`"game_id": 3`), não como texto.
+- **Empresa ativa:** as rotas de dados (membros, jogos, aluguéis e compras) trabalham só com a empresa ativa da sessão (ver [Login e empresa ativa](#login-e-empresa-ativa)). A empresa não vai no caminho nem no body.
+- **Registro inexistente:** um ID no caminho ou no body que não existe, que aponta para um registro desativado (`deleted_at` preenchido) ou que é **de outra empresa** retorna `404`. O registro de outra empresa responde como se não existisse, para não revelar que existe.
 - **Campos não aceitos:** campo desconhecido ou que a rota não permite alterar retorna `400`. A API não ignora em silêncio o que não vai usar.
 - **Senha:** `password_hash` nunca aparece em resposta.
-- **Campos calculados:** `status`, `months_paid`, `paid_until` e `renewal_deadline` (aluguéis) e `is_suspended` (usuários) aparecem nas respostas, mas não são gravados e não são aceitos no body. Ver [Decisões de modelagem](../architecture/modelagem-dados.md#decisões-de-modelagem).
+- **Campos calculados:** `status`, `months_paid`, `paid_until` e `renewal_deadline` (aluguéis) e `is_suspended` (membros e empresa ativa, sempre calculado só com os aluguéis daquela empresa) aparecem nas respostas, mas não são gravados e não são aceitos no body. Ver [Decisões de modelagem](../architecture/modelagem-dados.md#decisões-de-modelagem).
 - **Listas:** paginadas com `page` (padrão `1`) e `limit` (padrão `20`, máximo `100`). A resposta vem como `{ "data": [...], "page": 1, "limit": 20, "total": 57 }`.
 
 ### Autenticação e permissão
@@ -44,17 +47,19 @@ O login usa **sessão guardada no banco** ([ADR 0004](../adr/0004-autenticacao-s
 - **A sessão vale 3 horas a partir do login**, sem renovar com o uso. Depois disso o usuário precisa entrar de novo.
 - A cada requisição, o backend procura a sessão do cookie. Sessão inexistente, expirada ou encerrada conta como sem login válido.
 - No `POST /auth/logout`, a sessão é apagada no banco e o cookie é limpo.
+- **A sessão guarda a empresa ativa** (`sessions.company_id`). Ela é escolhida no login ou trocada depois com `PUT /auth/company`. Uma sessão pode estar sem empresa ativa: logo depois do cadastro, ou quando a pessoa participa de várias empresas e ainda não escolheu.
 
 Cada rota indica quem pode chamá-la:
 
 | Nível | Quem |
 |---|---|
 | Pública | Qualquer pessoa, sem login |
-| Membro | Qualquer usuário logado (`member` ou `admin`) |
-| Dono ou admin | O usuário dono do registro, ou um `admin`. Cada rota diz quem é o dono: a própria conta, o jogo que o usuário anunciou, ou o aluguel ou a compra que ele fez |
-| Admin | Só usuários com `role = admin` |
+| Logado | Qualquer usuário logado, com ou sem empresa ativa |
+| Membro | Usuário logado **com uma empresa ativa**, de qualquer papel nela (`member` ou `admin`) |
+| Dono ou admin | O membro dono do registro, ou um `admin` da empresa ativa. Cada rota diz quem é o dono: o próprio vínculo, o jogo que o membro anunciou, ou o aluguel ou a compra que ele fez |
+| Admin | Só quem tem `role = admin` **na empresa ativa** (`company_users.role`). Ser admin de uma empresa não dá poder nenhum nas outras |
 
-Em todas as rotas: **sem login válido → `401`; logado, mas sem permissão → `403`.**
+Em todas as rotas: **sem login válido → `401`; rota de membro sem empresa ativa → `403` (`NO_ACTIVE_COMPANY`); logado, mas sem permissão → `403`.**
 
 ### Status codes usados
 
@@ -99,10 +104,14 @@ Códigos usados até agora:
 | `INVALID_CREDENTIALS` | 401 | Login com e-mail ou senha errados, ou conta desativada |
 | `WRONG_CURRENT_PASSWORD` | 401 | `current_password` errada ao trocar a própria senha |
 | `FORBIDDEN` | 403 | Logado, mas sem permissão |
-| `NOT_FOUND` | 404 | Registro não existe ou está desativado, inclusive rota inexistente |
+| `NOT_A_MEMBER` | 403 | Login ou troca de empresa para uma empresa de que a pessoa não participa (ou que não existe) |
+| `NO_ACTIVE_COMPANY` | 403 | Rota de membro chamada por uma sessão sem empresa ativa |
+| `NOT_FOUND` | 404 | Registro não existe, está desativado ou é de outra empresa, inclusive rota inexistente |
 | `EMAIL_ALREADY_USED` | 409 | E-mail já pertence a outra conta, inclusive desativada |
-| `HAS_OPEN_LOAN` | 409 | Desativar conta com aluguel em aberto |
-| `GAME_CURRENTLY_LOANED` | 409 | Desativar conta com jogo anunciado que está alugado agora |
+| `ALREADY_MEMBER` | 409 | Adicionar à empresa quem já participa dela |
+| `LAST_ADMIN` | 409 | A operação deixaria uma empresa sem admin (remover o último admin, ou ele desativar a conta) |
+| `HAS_OPEN_LOAN` | 409 | Desativar conta, remover membro ou desativar empresa com aluguel em aberto |
+| `GAME_CURRENTLY_LOANED` | 409 | Desativar conta ou remover membro com jogo anunciado que está alugado agora |
 | `INTERNAL_ERROR` | 500 | Erro inesperado |
 | `DB_UNAVAILABLE` | 503 | Só no `GET /health` |
 
@@ -114,16 +123,25 @@ Os demais entram com as rotas que os usam.
 |---|---|---|---|
 | `GET` | `/health` | Ver se a API e o banco estão no ar (`200` ou `503`). Implementada | Pública |
 | `POST` | `/users` | Criar conta. Implementada | Pública |
-| `POST` | `/auth/login` | Entrar. Implementada | Pública |
-| `POST` | `/auth/logout` | Sair. Implementada | Membro |
-| `GET` | `/users/me` | Ver a própria conta. Implementada | Membro |
-| `GET` | `/users` | Listar usuários. Implementada | Admin |
-| `GET` | `/users/:id` | Ver um usuário. Implementada | Dono ou admin |
-| `PATCH` | `/users/:id` | Alterar dados da conta. Implementada | Dono ou admin |
-| `DELETE` | `/users/:id` | Desativar conta. Implementada | Dono ou admin |
+| `GET` | `/users/me` | Ver a própria conta e a empresa ativa. Implementada | Logado |
+| `PATCH` | `/users/me` | Alterar nome, e-mail ou senha. Implementada | Logado |
+| `DELETE` | `/users/me` | Desativar a própria conta. Implementada | Logado |
+| `POST` | `/auth/login` | Entrar, escolhendo a empresa. Implementada | Pública |
+| `PUT` | `/auth/company` | Trocar a empresa ativa. Implementada | Logado |
+| `POST` | `/auth/logout` | Sair. Implementada | Logado |
+| `POST` | `/companies` | Criar empresa (quem cria vira admin). Implementada | Logado |
+| `GET` | `/companies` | Listar as minhas empresas. Implementada | Logado |
+| `GET` | `/companies/:id` | Ver uma empresa de que participo. Implementada | Logado, membro dela |
+| `PATCH` | `/companies/:id` | Renomear a empresa. Implementada | Logado, admin dela |
+| `DELETE` | `/companies/:id` | Desativar a empresa. Implementada | Logado, admin dela |
+| `GET` | `/members` | Listar os membros da empresa ativa. Implementada | Admin |
+| `POST` | `/members` | Adicionar uma conta à empresa ativa. Implementada | Admin |
+| `GET` | `/members/:user_id` | Ver um membro. Implementada | Dono ou admin |
+| `PATCH` | `/members/:user_id` | Mudar o papel de um membro. Implementada | Admin |
+| `DELETE` | `/members/:user_id` | Remover um membro, ou sair da empresa. Implementada | Dono ou admin |
 | `GET` | `/rawg/games` | Buscar jogos no RAWG | Membro |
-| `GET` | `/games` | Listar jogos anunciados | Pública |
-| `GET` | `/games/:id` | Ver a ficha de um jogo | Pública |
+| `GET` | `/games` | Listar jogos anunciados na empresa | Membro |
+| `GET` | `/games/:id` | Ver a ficha de um jogo | Membro |
 | `POST` | `/games` | Anunciar jogo a partir do RAWG | Membro |
 | `PATCH` | `/games/:id` | Alterar preços de aluguel e venda | Dono ou admin |
 | `PUT` | `/games/:id/genres` | Definir os gêneros de um jogo | Dono ou admin |
@@ -131,9 +149,9 @@ Os demais entram com as rotas que os usam.
 | `DELETE` | `/games/:id` | Retirar o anúncio | Dono ou admin |
 | `GET` | `/genres` | Listar gêneros | Pública |
 | `GET` | `/genres/:id` | Ver um gênero | Pública |
-| `POST` | `/genres` | Cadastrar gênero a partir do RAWG | Admin |
-| `PATCH` | `/genres/:id` | Renomear gênero | Admin |
-| `DELETE` | `/genres/:id` | Excluir gênero | Admin |
+| `POST` | `/genres` | Cadastrar gênero a partir do RAWG | Admin da plataforma (pendente) |
+| `PATCH` | `/genres/:id` | Renomear gênero | Admin da plataforma (pendente) |
+| `DELETE` | `/genres/:id` | Excluir gênero | Admin da plataforma (pendente) |
 | `POST` | `/loans` | Inscrever-se no aluguel de um jogo | Membro |
 | `GET` | `/loans` | Listar aluguéis | Membro |
 | `GET` | `/loans/:id` | Ver um aluguel | Dono ou admin |
@@ -146,9 +164,25 @@ Os demais entram com as rotas que os usam.
 
 ## Usuários
 
+A conta é da pessoa, não da empresa: o e-mail é único no sistema todo, e a mesma senha serve para todas as empresas. Por isso cada pessoa só vê e altera a própria conta (`/users/me`). Os dados das pessoas de uma empresa ficam em [Membros da empresa](#membros-da-empresa), com o admin dela.
+
+Formato da **conta**, usado no login, em `GET /users/me`, `PATCH /users/me` e `PUT /auth/company`:
+
+```json
+{
+  "id": 7,
+  "name": "Ana Souza",
+  "email": "ana@email.com",
+  "created_at": "2026-12-04T13:00:00.000Z",
+  "active_company": { "id": 1, "name": "Locadora Pixel", "role": "admin", "is_suspended": false }
+}
+```
+
+`active_company` é `null` quando a sessão está sem empresa ativa. `role` e `is_suspended` são os da pessoa **naquela empresa**.
+
 ### `POST /users`
 
-- **Objetivo:** criar uma conta. Toda conta nova é `member`.
+- **Objetivo:** criar uma conta. A conta nasce sem empresa. A pessoa entra numa criando uma (`POST /companies`) ou sendo adicionada por um admin (`POST /members`).
 - **Acesso:** pública.
 - **Body:**
 
@@ -160,34 +194,105 @@ Os demais entram com as rotas que os usam.
   - `name`: obrigatório, texto, sem só espaços, até 100 caracteres. É gravado sem espaços nas pontas.
   - `email`: obrigatório, formato de e-mail válido, até 150 caracteres. É gravado em minúsculas e sem espaços nas pontas.
   - `password`: obrigatório, no mínimo 8 caracteres. É gravado só como hash (scrypt, [ADR 0007](../adr/0007-hash-de-senha-com-scrypt.md)).
-  - `role` não é aceito: ninguém escolhe o próprio papel no cadastro.
+  - `role` não é aceito: o papel é por empresa.
 
 | Status | Quando |
 |---|---|
-| `201` | Conta criada. Retorna o usuário (`id`, `name`, `email`, `role`, `is_suspended`, `created_at`), no mesmo formato de todas as rotas de usuário |
+| `201` | Conta criada. Retorna `id`, `name`, `email` e `created_at` |
 | `400` | Campo obrigatório faltando, formato inválido ou `role` enviado |
 | `409` | Já existe conta com esse e-mail, inclusive conta desativada |
 
-### `POST /auth/login`
+### `GET /users/me`
 
-- **Objetivo:** entrar na conta.
-- **Acesso:** pública.
-- **Body:** `email` e `password`.
-- **Validações:**
-  - `email` e `password` obrigatórios.
-  - A mensagem de erro é a mesma para e-mail inexistente e senha errada, para não revelar quais e-mails têm conta.
-  - Conta desativada não entra.
+- **Objetivo:** ver a própria conta e a empresa ativa. É o que a página usa para saber quem está logado, em qual empresa e com qual papel. `active_company.is_suspended` serve para a página avisar quando a pessoa está suspensa naquela empresa (ver [Regras dos aluguéis](#regras-dos-aluguéis)).
+- **Acesso:** logado.
+- **Entrada:** nenhuma.
 
 | Status | Quando |
 |---|---|
-| `200` | Login feito. Cria a sessão (vale 3h), devolve o cookie de sessão e retorna o usuário |
-| `400` | `email` ou `password` faltando |
+| `200` | Retorna a conta |
+| `401` | Não há login válido |
+
+### `PATCH /users/me`
+
+- **Objetivo:** alterar dados da própria conta. Só os campos enviados mudam.
+- **Acesso:** logado.
+- **Body (todos opcionais, pelo menos um):** `name`, `email`, `password`, `current_password`.
+- **Validações:**
+  - `name`, `email` e `password` seguem as mesmas regras do `POST /users`.
+  - Para trocar a senha, é preciso enviar também `current_password`, e ela precisa estar correta.
+  - Quando a senha muda, as outras sessões da pessoa são encerradas. A sessão atual continua ativa.
+  - `role` não é aceito: o papel é por empresa e quem muda é um admin, em `PATCH /members/:user_id`.
+  - Ninguém altera a conta de outra pessoa, nem um admin: a conta pode estar em várias empresas, e o admin de uma não manda nas outras.
+
+| Status | Quando |
+|---|---|
+| `200` | Dados alterados. Retorna a conta |
+| `400` | Body vazio, formato inválido, campo não aceito ou `password` sem `current_password` |
+| `401` | Não há login válido, ou `current_password` errada |
+| `409` | O novo e-mail já pertence a outra conta |
+
+### `DELETE /users/me`
+
+- **Objetivo:** desativar a própria conta. Preenche `deleted_at` e não apaga o registro, porque os aluguéis, as compras e os anúncios antigos continuam ligados a ele. Todas as sessões são encerradas, o cookie é limpo e os jogos que a pessoa anuncia são retirados (`deleted_at`) **em todas as empresas**. As compras feitas por outras pessoas desses jogos continuam valendo.
+- **Acesso:** logado.
+- **Validações (em todas as empresas da pessoa):**
+  - Não desativa conta com aluguel em aberto (`returned_at` vazio).
+  - Não desativa conta de quem anuncia jogo que está alugado agora por outra pessoa.
+  - Não desativa conta de quem é o único admin de alguma empresa.
+
+| Status | Quando |
+|---|---|
+| `204` | Conta desativada |
+| `401` | Não há login válido |
+| `409` | Tem aluguel em aberto (`HAS_OPEN_LOAN`), um jogo dela está alugado agora (`GAME_CURRENTLY_LOANED`) ou é o único admin de uma empresa (`LAST_ADMIN`) |
+
+## Login e empresa ativa
+
+### `POST /auth/login`
+
+- **Objetivo:** entrar na conta e escolher a empresa ativa.
+- **Acesso:** pública.
+- **Body:**
+
+  ```json
+  { "email": "ana@email.com", "password": "senha-forte-123", "company_id": 1 }
+  ```
+
+- **Empresa ativa:**
+  - Com `company_id`: entra naquela empresa. A pessoa precisa participar dela.
+  - Sem `company_id`: quem participa de **uma** empresa entra direto nela. Quem participa de várias, ou de nenhuma, entra com `active_company: null` e escolhe depois com `GET /companies` e `PUT /auth/company`.
+- **Validações:**
+  - `email` e `password` obrigatórios. `company_id`, se enviado, precisa ser um inteiro maior que 0.
+  - A mensagem de erro é a mesma para e-mail inexistente e senha errada, para não revelar quais e-mails têm conta.
+  - Conta desativada não entra.
+  - A empresa só é conferida depois da senha certa. Empresa inexistente, desativada ou de que a pessoa não participa dão a mesma resposta (`403 NOT_A_MEMBER`), para não revelar quais empresas existem.
+
+| Status | Quando |
+|---|---|
+| `200` | Login feito. Cria a sessão (vale 3h) com a empresa ativa, devolve o cookie de sessão e retorna a conta |
+| `400` | `email` ou `password` faltando, ou `company_id` inválido |
 | `401` | E-mail ou senha errados, ou conta desativada |
+| `403` | `company_id` de uma empresa de que a pessoa não participa (`NOT_A_MEMBER`). Nenhuma sessão é criada |
+
+### `PUT /auth/company`
+
+- **Objetivo:** trocar a empresa ativa sem sair da conta. Vale só para a sessão atual: os outros aparelhos continuam com a empresa que tinham.
+- **Acesso:** logado.
+- **Body:** `{ "company_id": 2 }`
+- **Validações:** `company_id` obrigatório, inteiro maior que 0, de uma empresa de que a pessoa participa.
+
+| Status | Quando |
+|---|---|
+| `200` | Empresa trocada. Retorna a conta, com a nova `active_company` |
+| `400` | `company_id` faltando ou inválido, ou campo não aceito |
+| `401` | Não há login válido |
+| `403` | A pessoa não participa da empresa (`NOT_A_MEMBER`) |
 
 ### `POST /auth/logout`
 
 - **Objetivo:** encerrar o login atual. Apaga a sessão no banco e limpa o cookie.
-- **Acesso:** membro.
+- **Acesso:** logado.
 - **Entrada:** nenhuma.
 
 | Status | Quando |
@@ -195,91 +300,176 @@ Os demais entram com as rotas que os usam.
 | `204` | Logout feito |
 | `401` | Não há login válido |
 
-### `GET /users/me`
+## Empresas
 
-- **Objetivo:** ver os dados da própria conta. É o que a página usa para saber quem está logado. A resposta traz `is_suspended`, para a página avisar quando o usuário está suspenso (ver [Regras dos aluguéis](#regras-dos-aluguéis)).
-- **Acesso:** membro.
-- **Entrada:** nenhuma.
+Uma empresa é uma locadora, um clube ou uma loja que usa a STAYVILE ([ADR 0009](../adr/0009-multi-tenant-com-empresas.md)). Qualquer pessoa logada pode criar uma, e vira o primeiro admin dela.
+
+Estas rotas não dependem da empresa ativa: a empresa vem do `id` no caminho. Quem não participa da empresa recebe `404`, como se ela não existisse. Quem participa, mas não é admin dela, recebe `403` ao tentar alterar.
+
+Formato da empresa: `{ "id": 1, "name": "Locadora Pixel", "role": "admin", "created_at": "..." }`, em que `role` é o papel de quem está logado nela.
+
+### `POST /companies`
+
+- **Objetivo:** criar uma empresa. Quem cria vira `admin` dela, na mesma transação. A empresa ativa da sessão não muda sozinha: para trabalhar nela, use `PUT /auth/company`.
+- **Acesso:** logado.
+- **Body:** `{ "name": "Locadora Pixel" }`
+- **Validações:** `name` obrigatório, sem só espaços, até 100 caracteres, gravado sem espaços nas pontas.
 
 | Status | Quando |
 |---|---|
-| `200` | Retorna o usuário logado |
+| `201` | Empresa criada. Retorna a empresa, com `role = admin` |
+| `400` | `name` faltando ou inválido, ou campo não aceito |
 | `401` | Não há login válido |
 
-### `GET /users`
+### `GET /companies`
 
-- **Objetivo:** listar os usuários.
+- **Objetivo:** listar as empresas de que a pessoa participa, com o papel em cada uma. É a lista que a página mostra para escolher a empresa ativa.
+- **Acesso:** logado.
+- **Resposta:** `{ "data": [...] }`, em ordem de nome. Sem paginação: são poucas por pessoa. Empresas desativadas e vínculos encerrados não aparecem.
+
+| Status | Quando |
+|---|---|
+| `200` | Retorna a lista (pode ser vazia) |
+| `401` | Não há login válido |
+
+### `GET /companies/:id`
+
+- **Objetivo:** ver uma empresa.
+- **Acesso:** logado, membro da empresa.
+
+| Status | Quando |
+|---|---|
+| `200` | Retorna a empresa |
+| `400` | `id` com formato inválido |
+| `401` | Não há login válido |
+| `404` | A empresa não existe, está desativada ou a pessoa não participa dela |
+
+### `PATCH /companies/:id`
+
+- **Objetivo:** renomear a empresa.
+- **Acesso:** logado, admin da empresa.
+- **Body:** `{ "name": "Pixel Games" }`, com as mesmas regras do `POST /companies`.
+
+| Status | Quando |
+|---|---|
+| `200` | Empresa renomeada. Retorna a empresa |
+| `400` | `id` ou `name` inválido, ou campo não aceito |
+| `401` | Não há login válido |
+| `403` | A pessoa participa, mas não é admin |
+| `404` | A empresa não existe, está desativada ou a pessoa não participa dela |
+
+### `DELETE /companies/:id`
+
+- **Objetivo:** desativar a empresa. Preenche `deleted_at` e retira todos os anúncios dela. O histórico de aluguéis e compras fica. As sessões que estavam com ela ativa continuam logadas, sem empresa ativa.
+- **Acesso:** logado, admin da empresa.
+- **Validações:** não desativa empresa com aluguel em aberto.
+
+| Status | Quando |
+|---|---|
+| `204` | Empresa desativada |
+| `400` | `id` com formato inválido |
+| `401` | Não há login válido |
+| `403` | A pessoa participa, mas não é admin |
+| `404` | A empresa não existe, já está desativada ou a pessoa não participa dela |
+| `409` | A empresa tem aluguel em aberto (`HAS_OPEN_LOAN`) |
+
+## Membros da empresa
+
+É a relação entre usuários e empresas (`company_users`), sempre na **empresa ativa** da sessão. Um membro é identificado pelo `id` da conta (`user_id`).
+
+Formato do membro:
+
+```json
+{ "user_id": 7, "name": "Ana Souza", "email": "ana@email.com", "role": "admin", "is_suspended": false, "joined_at": "..." }
+```
+
+**A empresa nunca fica sem admin:** o admin não tira o próprio papel, e o último admin não sai.
+
+### `GET /members`
+
+- **Objetivo:** listar os membros da empresa ativa.
 - **Acesso:** admin.
 - **Query:**
   - `search` (opcional): busca em `name` e `email`.
   - `role` (opcional): `member` ou `admin`.
   - `page` e `limit`.
-- **Validações:** `role`, se enviado, só aceita `member` ou `admin`. Contas desativadas não aparecem.
+- **Validações:** `role`, se enviado, só aceita `member` ou `admin`. Contas desativadas e vínculos encerrados não aparecem.
 
 | Status | Quando |
 |---|---|
-| `200` | Retorna a lista paginada |
+| `200` | Retorna a lista paginada, em ordem de nome |
 | `400` | Filtro com valor inválido |
 | `401` | Não há login válido |
-| `403` | Usuário logado não é admin |
+| `403` | Sem empresa ativa (`NO_ACTIVE_COMPANY`), ou não é admin dela |
 
-### `GET /users/:id`
+### `POST /members`
 
-- **Objetivo:** ver um usuário.
-- **Acesso:** dono ou admin.
-- **Parâmetro:** `id` do usuário.
-
-| Status | Quando |
-|---|---|
-| `200` | Retorna o usuário |
-| `400` | `id` com formato inválido |
-| `401` | Não há login válido |
-| `403` | Um membro tentando ver outro usuário |
-| `404` | Usuário não existe ou está desativado |
-
-### `PATCH /users/:id`
-
-- **Objetivo:** alterar dados da conta. Só os campos enviados mudam.
-- **Acesso:** dono ou admin.
-- **Parâmetro:** `id` do usuário.
-- **Body (todos opcionais, pelo menos um):** `name`, `email`, `password`, `current_password`, `role`.
+- **Objetivo:** adicionar uma pessoa à empresa ativa.
+- **Acesso:** admin.
+- **Body:** `{ "email": "bruno@email.com", "role": "member" }`
 - **Validações:**
-  - `name`, `email` e `password` seguem as mesmas regras do `POST /users`.
-  - Para trocar a própria senha, o dono precisa enviar também `current_password`, e ela precisa estar correta. Um admin trocando a senha de outro usuário não precisa dela.
-  - Quando a senha muda, as outras sessões desse usuário são encerradas. A sessão de quem fez a troca continua ativa.
-  - `role` só pode ser alterado por admin, e só aceita `member` ou `admin`.
-  - Um admin não pode tirar o próprio papel de admin. Isso evita ficar sem nenhum admin.
+  - `email`: obrigatório. Precisa ser de uma conta ativa: a pessoa cria a conta antes, em `POST /users`.
+  - `role`: opcional, `member` (padrão) ou `admin`.
+  - Quem já saiu da empresa antes volta com o papel novo (o mesmo vínculo é reaproveitado).
 
 | Status | Quando |
 |---|---|
-| `200` | Dados alterados. Retorna o usuário atualizado |
-| `400` | Body vazio, formato inválido, campo não aceito ou `password` sem `current_password` |
-| `401` | Não há login válido, ou `current_password` errada |
-| `403` | Membro alterando outro usuário, membro enviando `role`, ou admin tirando o próprio papel de admin |
-| `404` | Usuário não existe ou está desativado |
-| `409` | O novo e-mail já pertence a outra conta |
-
-### `DELETE /users/:id`
-
-- **Objetivo:** desativar a conta. Preenche `deleted_at` e não apaga o registro, porque os aluguéis, as compras e os anúncios antigos continuam ligados a ele. Todas as sessões do usuário são encerradas, e os jogos que ele anuncia são retirados (`deleted_at`). As compras feitas por outras pessoas desses jogos continuam valendo.
-- **Acesso:** dono ou admin.
-- **Parâmetro:** `id` do usuário.
-- **Validações:**
-  - Não desativa conta com aluguel em aberto (`returned_at` vazio).
-  - Não desativa conta de quem anuncia jogo que está alugado agora por outra pessoa.
-
-| Status | Quando |
-|---|---|
-| `204` | Conta desativada |
-| `400` | `id` com formato inválido |
+| `201` | Pessoa adicionada. Retorna o membro |
+| `400` | `email` ou `role` inválido, ou campo não aceito |
 | `401` | Não há login válido |
-| `403` | Membro tentando desativar outro usuário |
-| `404` | Usuário não existe ou já está desativado |
-| `409` | O usuário tem aluguel em aberto, ou um jogo dele está alugado agora |
+| `403` | Sem empresa ativa, ou não é admin dela |
+| `404` | Não existe conta ativa com esse e-mail |
+| `409` | A pessoa já participa da empresa (`ALREADY_MEMBER`) |
+
+### `GET /members/:user_id`
+
+- **Objetivo:** ver um membro da empresa ativa.
+- **Acesso:** dono (o próprio membro) ou admin.
+
+| Status | Quando |
+|---|---|
+| `200` | Retorna o membro |
+| `400` | `user_id` com formato inválido |
+| `401` | Não há login válido |
+| `403` | Sem empresa ativa, ou um membro tentando ver outro |
+| `404` | A pessoa não participa da empresa ativa |
+
+### `PATCH /members/:user_id`
+
+- **Objetivo:** mudar o papel de um membro na empresa ativa. O papel novo vale na hora, inclusive nas sessões abertas dele.
+- **Acesso:** admin.
+- **Body:** `{ "role": "admin" }`
+- **Validações:** `role` obrigatório, `member` ou `admin`. O admin não pode tirar o próprio papel de admin.
+
+| Status | Quando |
+|---|---|
+| `200` | Papel alterado. Retorna o membro |
+| `400` | `user_id` ou `role` inválido, ou campo não aceito |
+| `401` | Não há login válido |
+| `403` | Sem empresa ativa, não é admin, ou admin tirando o próprio papel de admin |
+| `404` | A pessoa não participa da empresa ativa |
+
+### `DELETE /members/:user_id`
+
+- **Objetivo:** remover um membro da empresa ativa, ou sair dela (quando o `user_id` é o da própria pessoa). Preenche `company_users.deleted_at` e retira os anúncios da pessoa **nesta empresa**. As sessões dela que estavam nesta empresa continuam logadas, sem empresa ativa. A conta e as outras empresas não mudam.
+- **Acesso:** dono (sair) ou admin (remover).
+- **Validações (só nesta empresa):**
+  - O último admin não sai.
+  - Não remove quem tem aluguel em aberto.
+  - Não remove quem anuncia jogo que está alugado agora por outra pessoa.
+
+| Status | Quando |
+|---|---|
+| `204` | Membro removido |
+| `400` | `user_id` com formato inválido |
+| `401` | Não há login válido |
+| `403` | Sem empresa ativa, ou um membro tentando remover outro |
+| `404` | A pessoa não participa da empresa ativa |
+| `409` | Último admin (`LAST_ADMIN`), aluguel em aberto (`HAS_OPEN_LOAN`) ou jogo alugado agora (`GAME_CURRENTLY_LOANED`) |
 
 ## Obras (jogos)
 
-Qualquer membro pode anunciar jogos. O dono do anúncio é sempre o usuário logado que fez o cadastro (`owner_id`), e só ele ou um admin pode alterar ou retirar o anúncio.
+Qualquer membro pode anunciar jogos **na empresa ativa**. O dono do anúncio é sempre o usuário logado que fez o cadastro (`owner_id`), e só ele ou um admin da empresa pode alterar ou retirar o anúncio. Cada empresa tem a sua vitrine: os jogos de uma empresa não aparecem nas outras.
 
 Os dados de catálogo do jogo (`name`, `released_at`, `cover_url` e gêneros) vêm do RAWG, buscados pelo backend. O body só traz o que é do anúncio: os preços de aluguel e de venda. Isso evita ficha com nome digitado errado e mantém a chave do RAWG fora do frontend. A única exceção é a capa: o dono pode enviar a própria, que substitui a do RAWG ([`PUT /games/:id/cover`](#put-gamesidcover)).
 
@@ -297,7 +487,7 @@ Os dados de catálogo do jogo (`name`, `released_at`, `cover_url` e gêneros) v�
 - **Acesso:** membro.
 - **Query:** `search` (obrigatório), `page`.
 - **Validações:** `search` obrigatório, com pelo menos 2 caracteres.
-- **Resposta:** para cada jogo, `rawg_id`, `name`, `released_at`, `cover_url` e `already_listed` (se o usuário logado já anuncia esse jogo).
+- **Resposta:** para cada jogo, `rawg_id`, `name`, `released_at`, `cover_url` e `already_listed` (se o usuário logado já anuncia esse jogo na empresa ativa).
 
 | Status | Quando |
 |---|---|
@@ -308,26 +498,28 @@ Os dados de catálogo do jogo (`name`, `released_at`, `cover_url` e gêneros) v�
 
 ### `GET /games`
 
-- **Objetivo:** listar os jogos anunciados.
-- **Acesso:** pública.
+- **Objetivo:** listar os jogos anunciados na empresa ativa.
+- **Acesso:** membro. Era pública antes das empresas: sem login, não há como saber de qual empresa é a vitrine.
 - **Query:**
   - `search` (opcional): busca no nome.
   - `genre_id` (opcional): só jogos daquele gênero.
   - `offer` (opcional): `rental` mostra só jogos oferecidos para alugar; `sale`, só os oferecidos para vender.
   - `owner_id` (opcional): só os jogos de um dono.
   - `page` e `limit`.
-- **Validações:** `genre_id` e `owner_id` precisam ser UUID; `offer` só aceita `rental` ou `sale`. Anúncios retirados não aparecem.
+- **Validações:** `genre_id` e `owner_id` precisam ser inteiros maiores que 0; `offer` só aceita `rental` ou `sale`. Anúncios retirados não aparecem.
 - **Resposta:** cada jogo traz o dono (`id` e `name`), `rental_price` e `sale_price`.
 
 | Status | Quando |
 |---|---|
 | `200` | Retorna a lista paginada |
 | `400` | Filtro com valor inválido |
+| `401` | Não há login válido |
+| `403` | Sem empresa ativa (`NO_ACTIVE_COMPANY`) |
 
 ### `GET /games/:id`
 
-- **Objetivo:** ver a ficha completa de um jogo.
-- **Acesso:** pública.
+- **Objetivo:** ver a ficha completa de um jogo da empresa ativa.
+- **Acesso:** membro.
 - **Parâmetro:** `id` do jogo.
 - **Resposta:** dados do jogo, o dono (`id` e `name`), os dois preços e a lista de gêneros.
 
@@ -335,12 +527,14 @@ Os dados de catálogo do jogo (`name`, `released_at`, `cover_url` e gêneros) v�
 |---|---|
 | `200` | Retorna a ficha |
 | `400` | `id` com formato inválido |
-| `404` | Jogo não existe ou o anúncio foi retirado |
+| `401` | Não há login válido |
+| `403` | Sem empresa ativa (`NO_ACTIVE_COMPANY`) |
+| `404` | Jogo não existe, o anúncio foi retirado ou é de outra empresa |
 
 ### `POST /games`
 
 - **Objetivo:** anunciar um jogo a partir do RAWG.
-- **Acesso:** membro. O dono do anúncio é o usuário logado.
+- **Acesso:** membro. O dono do anúncio é o usuário logado, e o jogo fica na empresa ativa.
 - **Body:**
 
   ```json
@@ -352,8 +546,8 @@ Os dados de catálogo do jogo (`name`, `released_at`, `cover_url` e gêneros) v�
   - `rental_price` e `sale_price`: seguem as [regras de preço](#obras-jogos). Quem não oferece uma modalidade envia `null` ou não envia o campo.
   - `owner_id` não é aceito: o dono é sempre quem está logado.
   - `name`, `released_at`, `cover_url` e gêneros não são aceitos: vêm do RAWG. A capa própria vai pela rota `PUT /games/:id/cover`.
-  - O usuário não pode já anunciar esse `rawg_id`, nem em anúncio retirado. Outro usuário pode anunciar o mesmo jogo.
-- **O que o backend faz:** busca a ficha no RAWG, grava o jogo com o dono e liga os gêneros. O gênero é encontrado pelo `rawg_id`. Os 19 gêneros do RAWG já estão cadastrados, com nome em português; se o RAWG criar um gênero novo, ele é cadastrado na hora com o nome em inglês, e o admin pode traduzir pelo `PATCH /genres/:id`.
+  - O usuário não pode já anunciar esse `rawg_id` na empresa ativa, nem em anúncio retirado. Outro usuário, ou o mesmo usuário em outra empresa, pode anunciar o mesmo jogo.
+- **O que o backend faz:** busca a ficha no RAWG, grava o jogo com o dono e liga os gêneros. O gênero é encontrado pelo `rawg_id`. Os 19 gêneros do RAWG já estão cadastrados, com nome em português; se o RAWG criar um gênero novo, ele é cadastrado na hora com o nome em inglês, e pode ser traduzido pelo `PATCH /genres/:id`.
 
 | Status | Quando |
 |---|---|
@@ -361,7 +555,7 @@ Os dados de catálogo do jogo (`name`, `released_at`, `cover_url` e gêneros) v�
 | `400` | Campo obrigatório faltando, preço inválido, nenhum preço, venda menor ou igual ao aluguel, ou campo não aceito |
 | `401` | Não há login válido |
 | `404` | `rawg_id` não existe no RAWG |
-| `409` | O usuário já anuncia esse jogo |
+| `409` | O usuário já anuncia esse jogo na empresa ativa |
 | `502` | O RAWG não respondeu ou respondeu com erro |
 
 ### `PATCH /games/:id`
@@ -392,11 +586,11 @@ Os dados de catálogo do jogo (`name`, `released_at`, `cover_url` e gêneros) v�
 - **Body:**
 
   ```json
-  { "genre_ids": ["9b2f...", "c41a..."] }
+  { "genre_ids": [1, 2, 11] }
   ```
 
 - **Validações:**
-  - `genre_ids`: obrigatório, lista de UUIDs, sem repetição. Lista vazia é aceita e deixa o jogo sem gênero.
+  - `genre_ids`: obrigatório, lista de ids inteiros, sem repetição. Lista vazia é aceita e deixa o jogo sem gênero.
   - Todos os gêneros da lista precisam existir.
 
 | Status | Quando |
@@ -416,8 +610,8 @@ Os dados de catálogo do jogo (`name`, `released_at`, `cover_url` e gêneros) v�
 - **Validações:**
   - Arquivo obrigatório, `.jpg`, `.jpeg`, `.png` ou `.webp`, de até 2 MB. O tipo é conferido pelo conteúdo do arquivo, não só pela extensão.
 - **O que o backend faz:**
-  - Salva o arquivo **numa pasta do servidor** (`uploads/covers/`), com um nome novo gerado pelo backend (`<uuid>.<extensão>`), nunca o nome enviado.
-  - Grava em `cover_url` o caminho público do arquivo (`/uploads/covers/<uuid>.<extensão>`).
+  - Salva o arquivo **numa pasta do servidor** (`uploads/covers/`), com um nome aleatório gerado pelo backend (`<aleatório>.<extensão>`), nunca o nome enviado.
+  - Grava em `cover_url` o caminho público do arquivo (`/uploads/covers/<aleatório>.<extensão>`).
   - Se a capa anterior também era um arquivo enviado, apaga o arquivo antigo da pasta.
 - A pasta `uploads/` fica fora do git. No EasyPanel, ela precisa de um volume, ou os arquivos somem a cada novo deploy.
 
@@ -447,14 +641,14 @@ Os dados de catálogo do jogo (`name`, `released_at`, `cover_url` e gêneros) v�
 
 ## Categorias (gêneros)
 
-Como os jogos, os gêneros vêm do RAWG (`rawg_id` é obrigatório e único). Os **19 gêneros do RAWG já estão cadastrados**, com o nome traduzido para português (lista em [`apps/api/db/README.md`](../../apps/api/db/README.md#gêneros)). As rotas abaixo servem para consultar e fazer ajustes.
+Como os jogos, os gêneros vêm do RAWG (`rawg_id` é obrigatório e único). Os gêneros são **um catálogo único, igual para todas as empresas**, e não têm `company_id`. Os **19 gêneros do RAWG já estão cadastrados**, com o nome traduzido para português (lista em [`apps/api/db/README.md`](../../apps/api/db/README.md#gêneros)). As rotas abaixo servem para consultar e fazer ajustes.
 
 ### `GET /genres`
 
 - **Objetivo:** listar os gêneros, por exemplo para montar o filtro da página.
 - **Acesso:** pública.
 - **Entrada:** nenhuma. Sem paginação, porque são poucos registros.
-- **Resposta:** cada gênero com `id`, `name` e quantos jogos anunciados ele tem.
+- **Resposta:** cada gênero com `id` e `name`. A rota é pública e o catálogo é de todas as empresas, então ela não conta jogos: contar juntaria os anúncios de empresas diferentes. Os jogos de um gênero na empresa ativa ficam em `GET /games?genre_id=...`.
 
 | Status | Quando |
 |---|---|
@@ -475,7 +669,7 @@ Como os jogos, os gêneros vêm do RAWG (`rawg_id` é obrigatório e único). Os
 ### `POST /genres`
 
 - **Objetivo:** cadastrar um gênero do RAWG que ainda não veio junto com nenhum jogo.
-- **Acesso:** admin.
+- **Acesso:** admin da plataforma, que ainda não existe (ver [Pendências](#pendências)). O admin de uma empresa não altera o catálogo de todas.
 - **Body:** `{ "rawg_id": 4 }`
 - **Validações:**
   - `rawg_id`: obrigatório, inteiro maior que 0, e precisa existir no RAWG.
@@ -487,7 +681,7 @@ Como os jogos, os gêneros vêm do RAWG (`rawg_id` é obrigatório e único). Os
 | `201` | Gênero cadastrado. Retorna o gênero |
 | `400` | `rawg_id` faltando ou inválido, ou campo não aceito |
 | `401` | Não há login válido |
-| `403` | Usuário logado não é admin |
+| `403` | Usuário logado não é admin da plataforma |
 | `404` | `rawg_id` não existe no RAWG |
 | `409` | Gênero com esse `rawg_id` já cadastrado |
 | `502` | O RAWG não respondeu ou respondeu com erro |
@@ -495,7 +689,7 @@ Como os jogos, os gêneros vêm do RAWG (`rawg_id` é obrigatório e único). Os
 ### `PATCH /genres/:id`
 
 - **Objetivo:** mudar o nome exibido de um gênero, por exemplo para traduzir "Action" para "Ação".
-- **Acesso:** admin.
+- **Acesso:** admin da plataforma (pendente).
 - **Parâmetro:** `id` do gênero.
 - **Body:** `{ "name": "Ação" }`
 - **Validações:** `name` obrigatório, sem só espaços, até 50 caracteres. `rawg_id` não pode ser alterado.
@@ -505,13 +699,13 @@ Como os jogos, os gêneros vêm do RAWG (`rawg_id` é obrigatório e único). Os
 | `200` | Gênero renomeado. Retorna o gênero |
 | `400` | `name` faltando ou inválido, ou campo não aceito |
 | `401` | Não há login válido |
-| `403` | Usuário logado não é admin |
+| `403` | Usuário logado não é admin da plataforma |
 | `404` | Gênero não existe |
 
 ### `DELETE /genres/:id`
 
 - **Objetivo:** excluir um gênero. `genres` não tem `deleted_at`, então a exclusão é definitiva.
-- **Acesso:** admin.
+- **Acesso:** admin da plataforma (pendente).
 - **Parâmetro:** `id` do gênero.
 - **Validações:** não exclui gênero ligado a algum jogo. Primeiro é preciso tirar o gênero dos jogos com `PUT /games/:id/genres`.
 
@@ -520,13 +714,13 @@ Como os jogos, os gêneros vêm do RAWG (`rawg_id` é obrigatório e único). Os
 | `204` | Gênero excluído |
 | `400` | `id` com formato inválido |
 | `401` | Não há login válido |
-| `403` | Usuário logado não é admin |
+| `403` | Usuário logado não é admin da plataforma |
 | `404` | Gênero não existe |
 | `409` | O gênero está ligado a pelo menos um jogo |
 
 ## Aluguéis (empréstimos)
 
-O aluguel é uma **assinatura mensal** ([ADR 0005](../adr/0005-aluguel-como-assinatura-mensal.md)). O usuário se inscreve, o dono do jogo ou um admin registra o pagamento de cada mês, e o jogo fica com o usuário enquanto os meses forem pagos.
+O aluguel é uma **assinatura mensal** ([ADR 0005](../adr/0005-aluguel-como-assinatura-mensal.md)). O usuário se inscreve, o dono do jogo ou um admin da empresa registra o pagamento de cada mês, e o jogo fica com o usuário enquanto os meses forem pagos. Tudo acontece dentro da empresa ativa: o jogo, quem aluga e quem marca o pagamento são da mesma empresa, e o banco recusa a mistura ([ADR 0009](../adr/0009-multi-tenant-com-empresas.md)).
 
 Não existe rota para apagar ou editar aluguel nem pagamento. Como diz a modelagem, isso é histórico: um lançamento errado se corrige com a devolução ou com um novo registro.
 
@@ -538,7 +732,7 @@ Não existe rota para apagar ou editar aluguel nem pagamento. Como diz a modelag
 - **Quem registra o pagamento:** o dono do jogo ou um admin. Quem alugou não marca o próprio pagamento.
 - **Prazo para decidir:** até **3 dias antes do vencimento** do mês pago (`renewal_deadline`), o usuário precisa pagar o mês seguinte ou devolver o jogo.
 - **Pagamento em atraso:** chegou o prazo sem o mês seguinte pago e sem devolução, o aluguel fica `payment_overdue`.
-- **Suspensão:** enquanto tiver algum aluguel `payment_overdue`, o usuário fica suspenso e não pode alugar nem comprar nenhum jogo, **nem comprar o próprio jogo do aluguel em atraso**. Ele continua podendo entrar, consultar, ver os próprios aluguéis, pagar e devolver. A suspensão só acaba quando o mês é pago ou o jogo é devolvido.
+- **Suspensão (por empresa):** enquanto tiver algum aluguel `payment_overdue` numa empresa, o usuário fica suspenso nela e não pode alugar nem comprar nenhum jogo, **nem comprar o próprio jogo do aluguel em atraso**. Ele continua podendo entrar, consultar, ver os próprios aluguéis, pagar e devolver. A suspensão só acaba quando o mês é pago ou o jogo é devolvido. Nas outras empresas ele continua alugando e comprando normalmente.
 - **Só jogo oferecido para aluguel:** o jogo precisa ter `rental_price` preenchido.
 - **Um aluguel em aberto por jogo:** o usuário só pode ter uma inscrição em aberto de cada jogo, inclusive pendente. Depois de devolver, pode alugar o mesmo jogo de novo.
 - **Sem limite de cópias nem de aluguéis por mês:** os jogos são digitais.
@@ -556,16 +750,16 @@ Não existe rota para apagar ou editar aluguel nem pagamento. Como diz a modelag
 ### `POST /loans`
 
 - **Objetivo:** inscrever-se no aluguel de um jogo.
-- **Acesso:** membro. O membro se inscreve para si mesmo. O admin pode registrar para qualquer usuário.
+- **Acesso:** membro. O membro se inscreve para si mesmo. O admin da empresa pode registrar para qualquer membro dela.
 - **Body:**
 
   ```json
-  { "game_id": "5e1c...", "user_id": "a7d0..." }
+  { "game_id": 3, "user_id": 7 }
   ```
 
 - **Validações:**
-  - `game_id`: obrigatório, UUID de um jogo anunciado.
-  - `user_id`: opcional. Se não vier, a inscrição é do usuário logado. Membro só pode enviar o próprio `id`.
+  - `game_id`: obrigatório, id de um jogo anunciado na empresa ativa.
+  - `user_id`: opcional. Se não vier, a inscrição é do usuário logado. Membro só pode enviar o próprio `id`. O admin só pode enviar o de um membro da empresa ativa.
   - O jogo precisa ser oferecido para aluguel (`rental_price` preenchido).
   - **O usuário não pode estar suspenso.**
   - **O usuário não pode ter outro aluguel em aberto do mesmo jogo**, nem pendente.
@@ -580,19 +774,19 @@ Não existe rota para apagar ou editar aluguel nem pagamento. Como diz a modelag
 | `400` | Campo obrigatório faltando ou campo não aceito |
 | `401` | Não há login válido |
 | `403` | Membro tentando inscrever outro usuário, ou usuário suspenso (`code: USER_SUSPENDED`) |
-| `404` | Jogo ou usuário não existe, ou está desativado |
+| `404` | Jogo ou usuário não existe, está desativado ou não é da empresa ativa |
 | `409` | O jogo não é oferecido para aluguel (`code: RENTAL_NOT_OFFERED`), o usuário já tem aluguel em aberto desse jogo (`code: GAME_ALREADY_LOANED`), já comprou o jogo (`code: GAME_ALREADY_OWNED`) ou é o dono dele (`code: OWN_GAME`) |
 
 ### `GET /loans`
 
 - **Objetivo:** listar aluguéis. É a rota da carteira de quem aluga e do controle de quem anuncia.
-- **Acesso:** membro. O membro vê os aluguéis que fez e os dos jogos que anuncia. O admin vê todos.
+- **Acesso:** membro. O membro vê os aluguéis que fez e os dos jogos que anuncia, na empresa ativa. O admin vê todos os da empresa ativa.
 - **Query:**
   - `status` (opcional): `pending_payment`, `active`, `payment_overdue` ou `returned`. Pagamentos em atraso = `?status=payment_overdue`.
   - `user_id` (opcional, só admin).
   - `game_id` (opcional).
   - `page` e `limit`.
-- **Validações:** `status` só aceita os quatro valores. `user_id` e `game_id` precisam ser UUID.
+- **Validações:** `status` só aceita os quatro valores. `user_id` e `game_id` precisam ser inteiros maiores que 0.
 - **Resposta:** cada aluguel com `status`, `months_paid`, `paid_until` (vencimento do último mês pago) e `renewal_deadline` (prazo para pagar ou devolver), todos calculados, e com o nome do jogo e do usuário. Ordem: `loaned_at` do mais recente para o mais antigo.
 
 | Status | Quando |
@@ -614,7 +808,7 @@ Não existe rota para apagar ou editar aluguel nem pagamento. Como diz a modelag
 | `400` | `id` com formato inválido |
 | `401` | Não há login válido |
 | `403` | Membro que não alugou nem é dono do jogo |
-| `404` | Aluguel não existe |
+| `404` | Aluguel não existe ou é de outra empresa |
 
 ### `POST /loans/:id/payments`
 
@@ -634,7 +828,7 @@ Não existe rota para apagar ou editar aluguel nem pagamento. Como diz a modelag
 | `400` | `id` com formato inválido ou body enviado |
 | `401` | Não há login válido |
 | `403` | Usuário logado não é o dono do jogo nem admin (inclusive quem alugou) |
-| `404` | Aluguel não existe |
+| `404` | Aluguel não existe ou é de outra empresa |
 | `409` | Aluguel encerrado (`code: LOAN_CLOSED`) ou já existe um mês pago que ainda não começou (`code: ALREADY_PAID_AHEAD`) |
 
 ### `GET /loans/:id/payments`
@@ -650,7 +844,7 @@ Não existe rota para apagar ou editar aluguel nem pagamento. Como diz a modelag
 | `400` | `id` com formato inválido |
 | `401` | Não há login válido |
 | `403` | Membro que não alugou nem é dono do jogo |
-| `404` | Aluguel não existe |
+| `404` | Aluguel não existe ou é de outra empresa |
 
 ### `POST /loans/:id/return`
 
@@ -669,7 +863,7 @@ Não existe rota para apagar ou editar aluguel nem pagamento. Como diz a modelag
 | `400` | `id` com formato inválido |
 | `401` | Não há login válido |
 | `403` | Membro tentando devolver aluguel de outro usuário |
-| `404` | Aluguel não existe |
+| `404` | Aluguel não existe ou é de outra empresa |
 | `409` | Aluguel já encerrado |
 
 ## Compras
@@ -687,16 +881,16 @@ A compra é vitalícia: o jogo fica com o comprador para sempre, mesmo que o don
 ### `POST /purchases`
 
 - **Objetivo:** comprar um jogo.
-- **Acesso:** membro. O membro compra para si mesmo. O admin pode registrar para qualquer usuário.
+- **Acesso:** membro. O membro compra para si mesmo. O admin da empresa pode registrar para qualquer membro dela.
 - **Body:**
 
   ```json
-  { "game_id": "5e1c...", "user_id": "a7d0..." }
+  { "game_id": 1, "user_id": 7 }
   ```
 
 - **Validações:**
-  - `game_id`: obrigatório, UUID de um jogo anunciado.
-  - `user_id`: opcional. Se não vier, a compra é do usuário logado. Membro só pode enviar o próprio `id`.
+  - `game_id`: obrigatório, id de um jogo anunciado na empresa ativa.
+  - `user_id`: opcional. Se não vier, a compra é do usuário logado. Membro só pode enviar o próprio `id`. O admin só pode enviar o de um membro da empresa ativa.
   - O jogo precisa ser oferecido para venda (`sale_price` preenchido).
   - **O usuário não pode estar suspenso.**
   - **O usuário não pode já ter comprado o jogo.**
@@ -709,18 +903,18 @@ A compra é vitalícia: o jogo fica com o comprador para sempre, mesmo que o don
 | `400` | Campo obrigatório faltando ou campo não aceito |
 | `401` | Não há login válido |
 | `403` | Membro tentando registrar compra para outro usuário, ou usuário suspenso por pagamento em atraso (`code: USER_SUSPENDED`) |
-| `404` | Jogo ou usuário não existe, ou está desativado |
+| `404` | Jogo ou usuário não existe, está desativado ou não é da empresa ativa |
 | `409` | O jogo não é oferecido para venda (`code: SALE_NOT_OFFERED`), o usuário já comprou o jogo (`code: GAME_ALREADY_OWNED`) ou é o dono dele (`code: OWN_GAME`) |
 
 ### `GET /purchases`
 
 - **Objetivo:** listar compras. É a rota da "minha biblioteca" de quem compra e das vendas de quem anuncia.
-- **Acesso:** membro. O membro vê as compras que fez e as dos jogos que anuncia. O admin vê todas.
+- **Acesso:** membro. O membro vê as compras que fez e as dos jogos que anuncia, na empresa ativa. O admin vê todas as da empresa ativa.
 - **Query:**
   - `user_id` (opcional, só admin).
   - `game_id` (opcional).
   - `page` e `limit`.
-- **Validações:** `user_id` e `game_id` precisam ser UUID.
+- **Validações:** `user_id` e `game_id` precisam ser inteiros maiores que 0.
 - **Resposta:** cada compra com o nome do jogo e do comprador. Ordem: `purchased_at` da mais recente para a mais antiga.
 
 | Status | Quando |
@@ -742,22 +936,9 @@ A compra é vitalícia: o jogo fica com o comprador para sempre, mesmo que o don
 | `400` | `id` com formato inválido |
 | `401` | Não há login válido |
 | `403` | Membro que não comprou nem é dono do jogo |
-| `404` | Compra não existe |
+| `404` | Compra não existe ou é de outra empresa |
 
 ## Fora do escopo do MVP
-
-### Empresas e relação entre usuários e empresas
-
-A entrega pede rotas para empresas e para a relação entre usuários e empresas. Elas ficam de fora porque a modelagem da STAYVILE não tem essas entidades: quem anuncia jogos são os próprios usuários, e o papel (`member` ou `admin`) fica no próprio `users`. Escrever rotas para tabelas que não existem deixaria este documento em conflito com a modelagem.
-
-Se as empresas entrarem depois, o impacto depende do papel que elas tiverem:
-
-- **Empresa só como cadastro** (usuário ligado a uma ou mais empresas): só soma. Entram `companies`, `company_users` e as rotas delas, sem mudar nada do que está aqui.
-- **Empresa como dona de anúncios** (uma loja anunciando com vários funcionários): muda o que já existe.
-  - O dono do jogo deixa de ser só um usuário: `games` passa a aceitar uma empresa como dona, e o `rawg_id` fica único por empresa.
-  - O papel passa a ser por empresa, e as regras de `403` das rotas mudam.
-
-Para não fechar portas, os caminhos ficaram simples (`/games`, `/loans`, `/purchases`). Um filtro como `?company_id=` pode ser acrescentado depois sem quebrar quem já usa a API.
 
 ### Pagamento e repasse ao dono
 
@@ -765,8 +946,10 @@ As rotas registram o aluguel, os meses pagos e a compra, mas não cobram nada: o
 
 ## Pendências
 
-- **Quem cuida dos gêneros:** os gêneros são criados sozinhos quando alguém anuncia um jogo. Criar, renomear e excluir gêneros pelas rotas próprias continua só com o admin.
-- **Reativação:** não há rota para reativar conta desativada ou anúncio retirado. Por causa do `rawg_id` único por dono, quem retirou um anúncio não pode anunciar o mesmo jogo de novo.
+- **Admin da plataforma:** o `admin` agora é por empresa, e ainda não existe um papel acima das empresas. Os gêneros são de todas as empresas, então criar, renomear e excluir gênero pelas rotas próprias fica esperando esse papel. Até lá, os 19 gêneros vêm do seed, e os novos do RAWG são criados sozinhos quando alguém anuncia um jogo.
+- **Convite para a empresa:** `POST /members` adiciona pelo e-mail de uma conta que já existe, sem a pessoa aceitar. A resposta `404` também mostra a um admin se um e-mail tem conta. Um convite com aceite fica para depois do MVP.
+- **Reativação:** não há rota para reativar conta desativada, empresa desativada ou anúncio retirado. Por causa do `rawg_id` único por dono, quem retirou um anúncio não pode anunciar o mesmo jogo de novo.
 - **Tamanhos de campo:** os limites de caracteres (nome até 100, e-mail até 150, senha com no mínimo 8, gênero até 50) são uma sugestão inicial.
 - **Limite de tentativas de login:** ainda não existe. O custo do hash deixa o ataque de força bruta mais lento, mas um limite por IP ou por conta fica para depois do MVP ([ADR 0007](../adr/0007-hash-de-senha-com-scrypt.md)).
+- **Resolvidas em 04/12/2026:** empresas e vínculo entre usuários e empresas, com o papel por empresa e a empresa ativa na sessão ([ADR 0009](../adr/0009-multi-tenant-com-empresas.md)), e chaves inteiras no lugar do UUID ([ADR 0008](../adr/0008-chaves-inteiras-com-auto-increment.md)), depois da avaliação de 03/12/2026.
 - **Resolvidas em 02/12/2026:** ADR da autenticação (ADR 0004), ADR do marketplace (ADR 0003), duração da sessão (3h fixas), suspensão (passa a ser por falta de pagamento, ADR 0005; o suspenso não compra nem o próprio jogo do aluguel em atraso) e capa enviada pelo dono (pasta no servidor, substitui a do RAWG).
