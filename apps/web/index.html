@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>STAYVILE — Biblioteca de jogos</title>
   <link rel="stylesheet" href="css/styles.css">
+  <script type="module" src="js/app.js"></script>
 </head>
 <body>
   <header class="topo">
@@ -13,72 +14,234 @@
         <span class="marca__icone" aria-hidden="true"></span>
         <h1 class="marca__nome">STAYVILE</h1>
       </div>
-      <span id="contador" class="contador"></span>
+
+      <nav id="navegacao" class="navegacao" aria-label="Seções" hidden>
+        <a href="#vitrine" data-visao="vitrine">Vitrine</a>
+        <a href="#alugueis" data-visao="alugueis">Aluguéis</a>
+        <a href="#compras" data-visao="compras">Compras</a>
+        <a href="#membros" data-visao="membros" hidden>Membros</a>
+      </nav>
+
+      <div id="sessao" class="sessao" hidden>
+        <label class="visualmente-oculto" for="empresa-ativa">Empresa ativa</label>
+        <select id="empresa-ativa"></select>
+        <span id="usuario" class="usuario"></span>
+        <button id="botao-sair" type="button" class="botao botao--perigo">Sair</button>
+      </div>
     </div>
   </header>
 
-  <div class="layout">
-    <aside class="lateral" aria-labelledby="titulo-cadastro">
-      <h2 id="titulo-cadastro" class="lateral__titulo">Cadastrar jogo</h2>
+  <p id="aviso-suspensao" class="faixa faixa--alerta" role="alert" hidden></p>
+  <div id="aviso" class="aviso-flutuante" role="status" aria-live="polite" hidden></div>
 
-      <form id="form-jogo" class="formulario" novalidate>
+  <!-- Enquanto a página descobre se já há login -->
+  <main id="tela-carregando" class="tela-central">
+    <p class="texto-suave">Carregando…</p>
+  </main>
+
+  <!-- Sem login: entrar ou criar conta -->
+  <main id="tela-entrada" class="tela-central" hidden>
+    <section id="bloco-entrar" class="cartao" aria-labelledby="titulo-entrar">
+      <h2 id="titulo-entrar">Entrar</h2>
+      <p id="entrada-aviso" class="texto-suave" hidden></p>
+      <form id="form-entrar" class="formulario" novalidate>
         <div class="campo">
-          <label for="nome">Nome do jogo</label>
-          <input type="text" id="nome" name="nome" placeholder="Ex.: Hollow Knight" required>
+          <label for="entrar-email">E-mail</label>
+          <input type="email" id="entrar-email" autocomplete="username" required>
         </div>
-
         <div class="campo">
-          <label for="genero">Gênero</label>
-          <input type="text" id="genero" name="genero" placeholder="Ex.: Aventura" required>
+          <label for="entrar-senha">Senha</label>
+          <input type="password" id="entrar-senha" autocomplete="current-password" required>
         </div>
-
-        <fieldset class="modalidades">
-          <legend>Modalidades</legend>
-
-          <div class="modalidade">
-            <label class="modalidade__opcao">
-              <input type="checkbox" id="oferecer-aluguel" checked>
-              Alugar (30 dias)
-            </label>
-            <input type="number" id="valor-aluguel" name="valor-aluguel" min="0.01" step="0.01" placeholder="Valor por mês (R$)" aria-label="Valor do aluguel por mês (R$)">
-          </div>
-
-          <div class="modalidade">
-            <label class="modalidade__opcao">
-              <input type="checkbox" id="oferecer-venda">
-              Vender (vitalício)
-            </label>
-            <input type="number" id="valor-venda" name="valor-venda" min="0.01" step="0.01" placeholder="Valor da venda (R$)" aria-label="Valor da venda (R$)" disabled>
-          </div>
-        </fieldset>
-
-        <div class="campo">
-          <label for="capa">Capa (JPG, PNG ou WebP, até 2 MB)</label>
-          <input type="file" id="capa" name="capa" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" required>
-          <img id="previa-capa" class="previa-capa" alt="Prévia da capa escolhida" hidden>
-        </div>
-
-        <p id="mensagem-erro" class="mensagem-erro" role="alert"></p>
-
-        <button type="submit" class="botao botao--primario">Cadastrar</button>
+        <p id="entrar-erro" class="mensagem-erro" role="alert"></p>
+        <button type="submit" class="botao botao--primario">Entrar</button>
       </form>
-    </aside>
+      <p class="troca">Ainda não tem conta? <button type="button" id="ir-cadastro" class="link">Criar conta</button></p>
+    </section>
 
-    <main class="vitrine" aria-labelledby="titulo-acervo">
-      <div class="vitrine__topo">
-        <h2 id="titulo-acervo">Acervo</h2>
-        <p class="aviso">Visão de um usuário (ainda sem login): "Alugado por você" e "Seu (vitalício)" aparecem só para quem alugou ou comprou o jogo. Para os outros, ele segue disponível.</p>
+    <section id="bloco-cadastro" class="cartao" aria-labelledby="titulo-cadastro" hidden>
+      <h2 id="titulo-cadastro">Criar conta</h2>
+      <form id="form-cadastro" class="formulario" novalidate>
+        <div class="campo">
+          <label for="cadastro-nome">Nome</label>
+          <input type="text" id="cadastro-nome" autocomplete="name" maxlength="100" required>
+        </div>
+        <div class="campo">
+          <label for="cadastro-email">E-mail</label>
+          <input type="email" id="cadastro-email" autocomplete="email" maxlength="150" required>
+        </div>
+        <div class="campo">
+          <label for="cadastro-senha">Senha (mínimo 8 caracteres)</label>
+          <input type="password" id="cadastro-senha" autocomplete="new-password" minlength="8" required>
+        </div>
+        <p id="cadastro-erro" class="mensagem-erro" role="alert"></p>
+        <button type="submit" class="botao botao--primario">Criar conta e entrar</button>
+      </form>
+      <p class="troca">Já tem conta? <button type="button" id="ir-entrar" class="link">Entrar</button></p>
+    </section>
+  </main>
+
+  <!-- Logado, sem empresa ativa: escolher ou criar -->
+  <main id="tela-empresa" class="tela-central" hidden>
+    <section class="cartao" aria-labelledby="titulo-empresa">
+      <h2 id="titulo-empresa">Escolha a empresa</h2>
+      <p id="empresa-saudacao" class="texto-suave"></p>
+      <ul id="lista-empresas" class="lista-empresas"></ul>
+      <p id="sem-empresas" class="texto-suave" hidden>
+        Você ainda não participa de nenhuma empresa. Crie uma abaixo, ou peça a um admin para adicionar o seu e-mail.
+      </p>
+      <p id="empresa-erro" class="mensagem-erro" role="alert"></p>
+
+      <h3 class="subtitulo">Criar empresa</h3>
+      <form id="form-empresa" class="formulario formulario--linha" novalidate>
+        <label class="visualmente-oculto" for="empresa-nome">Nome da empresa</label>
+        <input type="text" id="empresa-nome" maxlength="100" placeholder="Ex.: Locadora Pixel" required>
+        <button type="submit" class="botao botao--primario">Criar</button>
+      </form>
+
+      <div class="cartao__rodape">
+        <button type="button" id="empresa-voltar" class="botao botao--secundario" hidden>Voltar</button>
+        <button type="button" id="empresa-sair" class="botao botao--perigo">Sair</button>
       </div>
+    </section>
+  </main>
 
-      <ul id="lista-jogos" class="lista-jogos"></ul>
-      <p id="lista-vazia" class="lista-vazia" hidden>Nenhum jogo cadastrado ainda.</p>
+  <!-- Logado, com empresa ativa -->
+  <div id="tela-app" hidden>
+    <div id="visao-vitrine" class="layout">
+      <aside class="lateral" aria-labelledby="titulo-anunciar">
+        <h2 id="titulo-anunciar" class="lateral__titulo">Anunciar jogo</h2>
+
+        <form id="form-busca-rawg" class="formulario" novalidate>
+          <div class="campo">
+            <label for="busca-rawg">Buscar no RAWG pelo nome</label>
+            <div class="formulario--linha">
+              <input type="search" id="busca-rawg" maxlength="100" placeholder="Ex.: Hollow Knight">
+              <button type="submit" class="botao botao--secundario">Buscar</button>
+            </div>
+          </div>
+        </form>
+        <p id="rawg-erro" class="mensagem-erro" role="alert"></p>
+        <ul id="resultados-rawg" class="resultados-rawg"></ul>
+        <div id="paginacao-rawg" class="paginacao paginacao--compacta" hidden></div>
+
+        <form id="form-anuncio" class="formulario" novalidate hidden>
+          <div id="anuncio-escolhido" class="escolhido"></div>
+
+          <fieldset class="modalidades">
+            <legend>Modalidades</legend>
+            <div class="modalidade">
+              <label class="modalidade__opcao">
+                <input type="checkbox" id="oferecer-aluguel" checked>
+                Alugar (por mês, 30 dias)
+              </label>
+              <input type="number" id="valor-aluguel" min="0.01" step="0.01" placeholder="Valor por mês (R$)" aria-label="Valor do aluguel por mês (R$)">
+            </div>
+            <div class="modalidade">
+              <label class="modalidade__opcao">
+                <input type="checkbox" id="oferecer-venda">
+                Vender (vitalício)
+              </label>
+              <input type="number" id="valor-venda" min="0.01" step="0.01" placeholder="Valor da venda (R$)" aria-label="Valor da venda (R$)" disabled>
+            </div>
+          </fieldset>
+
+          <p class="texto-suave texto-pequeno">Nome, lançamento, capa e gêneros vêm do RAWG.</p>
+          <p id="anuncio-erro" class="mensagem-erro" role="alert"></p>
+          <button type="submit" class="botao botao--primario">Anunciar</button>
+          <button type="button" id="anuncio-trocar" class="botao botao--perigo">Escolher outro jogo</button>
+        </form>
+      </aside>
+
+      <main class="vitrine" aria-labelledby="titulo-vitrine">
+        <div class="vitrine__topo">
+          <h2 id="titulo-vitrine">Vitrine</h2>
+          <span id="contador" class="contador"></span>
+        </div>
+
+        <form id="form-filtros" class="filtros" role="search" novalidate>
+          <label class="visualmente-oculto" for="filtro-busca">Buscar na vitrine</label>
+          <input type="search" id="filtro-busca" placeholder="Buscar pelo nome">
+          <label class="visualmente-oculto" for="filtro-genero">Gênero</label>
+          <select id="filtro-genero">
+            <option value="">Todos os gêneros</option>
+          </select>
+          <label class="visualmente-oculto" for="filtro-oferta">Modalidade</label>
+          <select id="filtro-oferta">
+            <option value="">Alugar ou comprar</option>
+            <option value="rental">Para alugar</option>
+            <option value="sale">Para comprar</option>
+          </select>
+        </form>
+
+        <ul id="lista-jogos" class="lista-jogos" aria-live="polite"></ul>
+        <p id="lista-vazia" class="lista-vazia" hidden></p>
+        <div id="paginacao-jogos" class="paginacao" hidden></div>
+      </main>
+    </div>
+
+    <main id="visao-alugueis" class="painel" aria-labelledby="titulo-alugueis" hidden>
+      <div class="painel__topo">
+        <div>
+          <h2 id="titulo-alugueis">Aluguéis</h2>
+          <p class="texto-suave texto-pequeno">
+            Os que você fez e os dos jogos que você anuncia (o admin vê todos da empresa).
+            O pagamento é só marcado aqui, sem cobrança: quem marca é o dono do jogo ou um admin.
+          </p>
+        </div>
+        <div>
+          <label class="visualmente-oculto" for="filtro-status">Status</label>
+          <select id="filtro-status">
+            <option value="">Todos</option>
+            <option value="pending_payment">Aguardando pagamento</option>
+            <option value="active">Ativos</option>
+            <option value="payment_overdue">Pagamento em atraso</option>
+            <option value="returned">Encerrados</option>
+          </select>
+        </div>
+      </div>
+      <ul id="lista-alugueis" class="registros" aria-live="polite"></ul>
+      <p id="alugueis-vazio" class="lista-vazia" hidden></p>
+      <div id="paginacao-alugueis" class="paginacao" hidden></div>
+    </main>
+
+    <main id="visao-compras" class="painel" aria-labelledby="titulo-compras" hidden>
+      <div class="painel__topo">
+        <div>
+          <h2 id="titulo-compras">Compras</h2>
+          <p class="texto-suave texto-pequeno">As que você fez e as dos jogos que você anuncia (o admin vê todas da empresa).</p>
+        </div>
+      </div>
+      <ul id="lista-compras" class="registros" aria-live="polite"></ul>
+      <p id="compras-vazio" class="lista-vazia" hidden></p>
+      <div id="paginacao-compras" class="paginacao" hidden></div>
+    </main>
+
+    <main id="visao-membros" class="painel" aria-labelledby="titulo-membros" hidden>
+      <div class="painel__topo">
+        <div>
+          <h2 id="titulo-membros">Membros</h2>
+          <p class="texto-suave texto-pequeno">A pessoa precisa já ter conta na STAYVILE. O papel vale só nesta empresa.</p>
+        </div>
+      </div>
+      <form id="form-membro" class="formulario formulario--linha" novalidate>
+        <label class="visualmente-oculto" for="membro-email">E-mail da conta</label>
+        <input type="email" id="membro-email" placeholder="E-mail da conta" required>
+        <label class="visualmente-oculto" for="membro-papel">Papel</label>
+        <select id="membro-papel">
+          <option value="member">Membro</option>
+          <option value="admin">Admin</option>
+        </select>
+        <button type="submit" class="botao botao--primario">Adicionar</button>
+      </form>
+      <p id="membro-erro" class="mensagem-erro" role="alert"></p>
+      <ul id="lista-membros" class="registros" aria-live="polite"></ul>
+      <div id="paginacao-membros" class="paginacao" hidden></div>
     </main>
   </div>
 
   <footer class="rodape">
     <p>STAYVILE · projeto do curso DevHub (BookHub)</p>
   </footer>
-
-  <script src="js/app.js"></script>
 </body>
 </html>

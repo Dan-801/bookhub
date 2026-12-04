@@ -89,7 +89,7 @@ Como foi montado (para refazer em outro computador):
 2. Inicializar os dados: `mysqld --defaults-file=.../my.ini --initialize-insecure`.
 3. Ligar: `mysqld --defaults-file=.../my.ini`.
 4. Como root, criar o banco `danidev` (`utf8mb4`) e o usuário `danidev` com `GRANT ALL ON danidev.*`.
-5. Rodar `schema.sql` e depois `seed.sql`. Em 02/12/2026 eles rodaram do zero sem erro, e o `testes.sql` deu os mesmos resultados do EasyPanel. Em 04/12/2026 o banco local foi recriado com o schema multi-tenant: as consultas da parte A deram o esperado, e os 17 blocos da parte B falharam com o erro anotado em cada um.
+5. Rodar `schema.sql` e depois `seed.sql` com `mysql --default-character-set=utf8mb4 ... < arquivo.sql`. Sem essa opção, o cliente do Windows lê o arquivo em outra codificação e os acentos dos gêneros entram errados ("Ação" vira "A├º├úo"). Em 02/12/2026 eles rodaram do zero sem erro, e o `testes.sql` deu os mesmos resultados do EasyPanel. Em 04/12/2026 o banco local foi recriado com o schema multi-tenant: as consultas da parte A deram o esperado, e os 17 blocos da parte B falharam com o erro anotado em cada um.
 
 Ligar, desligar e resolver problemas: [runbook banco-local-nao-conecta](../../../docs/runbooks/banco-local-nao-conecta.md).
 
