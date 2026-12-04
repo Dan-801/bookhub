@@ -16,4 +16,4 @@ Anunciar um jogo, alugar, devolver e comprar pela página, com o status do alugu
 
 ## Frontend
 
-A primeira versão visual (HTML, CSS e JavaScript) está em [apps/web/](apps/web/). O README da pasta explica o que a página faz e como abrir.
+O site (HTML, CSS e JavaScript, sem framework) está em [apps/web/](apps/web/) e é servido pela própria API: com a API no ar, abra `http://127.0.0.1:3000`. Login, escolha da empresa, vitrine, anúncio pelo RAWG, aluguel, pagamentos, compras e membros já usam o banco. O README da pasta explica cada tela e como testar com as contas do seed.

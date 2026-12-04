@@ -1,69 +1,83 @@
 # apps/web/
 
-Frontend do STAYVILE: a página onde o usuário busca um jogo, guarda a ficha, empresta, devolve e vê os atrasados.
+Site da STAYVILE: a página onde a pessoa entra, escolhe a empresa, anuncia jogos do RAWG, aluga, compra, devolve e acompanha os pagamentos.
 
-## Versão atual: HTML, CSS e JavaScript puros
+HTML, CSS e JavaScript puros, sem framework e sem etapa de build. O JavaScript usa módulos do próprio navegador (`<script type="module">`).
 
-A primeira versão visual é uma página única, sem framework e sem API, no estilo de vitrine de jogos: tema escuro com destaque em azul.
+## Como rodar
 
-- **Barra do topo** com o nome do projeto e o total de jogos.
-- **Formulário "Cadastrar jogo"**, numa coluna lateral, com nome, gênero, modalidades (alugar e/ou vender, cada uma com seu valor) e a capa, enviada como arquivo `.jpg`, `.jpeg`, `.png` ou `.webp` de até 2 MB, com prévia antes de cadastrar. Todos os campos são obrigatórios e validados antes de o jogo entrar na lista.
-- **Acervo** em grade de cartões. Cada cartão mostra a capa, o nome, o gênero, o preço de cada modalidade, o status e os botões **Alugar**, **Comprar**, **Devolver** e **Remover**, conforme o caso.
+O site fala com a API, então não abre mais com dois cliques no `index.html`: **a própria API serve o site**, no mesmo endereço. Assim o cookie de sessão vai junto em cada chamada, sem configurar CORS.
 
-### Modalidades
+1. Suba a API (veja [apps/api/README.md](../api/README.md#como-rodar)): `npm run dev` na pasta `apps/api`.
+2. Abra `http://127.0.0.1:3000`.
+3. Crie uma conta na página, ou entre com uma conta do seed depois de rodar `npm run senha-dev` na pasta `apps/api` (o script mostra a senha de cada conta no terminal).
 
-| Modalidade | Como funciona |
+Com o seed, dá para ver as duas empresas (Locadora Pixel e Clube do Cartucho), um aluguel de cada status e a suspensão por atraso.
+
+## Telas
+
+| Tela | O que tem |
 |---|---|
-| **Alugar** | Valor mensal, por 30 dias a partir do aluguel. Depois, o jogo é devolvido |
-| **Vender** | Valor maior. O jogo passa a ser do jogador para sempre |
+| **Entrar / Criar conta** | Login por e-mail e senha. Criar conta já entra em seguida |
+| **Escolha a empresa** | Aparece quando a pessoa participa de várias empresas (ou de nenhuma). Dá para escolher uma ou criar outra (quem cria vira admin) |
+| **Vitrine** | Os jogos da empresa ativa, com busca por nome, filtro de gênero e de modalidade, e paginação. Na coluna ao lado, **Anunciar jogo**: busca no RAWG, escolha do jogo e preços |
+| **Aluguéis** | Os aluguéis que a pessoa fez e os dos jogos que ela anuncia (o admin vê todos), com filtro por status, meses pagos e prazos |
+| **Compras** | As compras que a pessoa fez e as dos jogos que ela anuncia (o admin vê todas) |
+| **Membros** | Só para admin: adicionar uma conta pelo e-mail, mudar o papel, remover. O próprio admin pode sair da empresa |
 
-O dono pode oferecer uma das modalidades ou as duas. Com as duas, o valor da venda precisa ser maior que o do aluguel.
+No topo ficam as seções, o seletor da empresa ativa, o nome com o papel e o botão **Sair**. Quando a pessoa está suspensa na empresa ativa, uma faixa vermelha avisa o motivo.
 
-Os jogos são digitais, então não há limite de cópias nem de aluguéis por mês.
+## Regras que a página mostra
 
-### Regras já aplicadas na página
+A API confere tudo de novo. A página só evita mostrar botões que dariam erro, e explica o motivo quando um botão vem desativado.
 
-- "Alugado por você" e "Seu (vitalício)" aparecem só para quem alugou ou comprou o jogo. Para os outros usuários, o jogo continua disponível.
-- Cada usuário pode ter no máximo uma cópia em aberto por jogo.
-- Quem está alugando pode comprar o jogo: o aluguel vira compra.
-- Quem já comprou não vê mais os botões Alugar e Comprar daquele jogo.
-- Um jogo alugado ou comprado pelo usuário não pode ser removido.
-- Se a imagem da capa não carregar, o cartão mostra um degradê azul com a inicial do jogo.
+| Situação no cartão do jogo | Botões |
+|---|---|
+| **Disponível** | Alugar e/ou Comprar, conforme o que o dono oferece |
+| **Inscrito, aguardando o 1º pagamento** | Cancelar inscrição, Comprar |
+| **Alugado por você até dd/mm/aaaa** | Devolver, Comprar (a compra encerra o aluguel) |
+| **Pagamento em atraso** | Devolver. Comprar fica bloqueado pela suspensão |
+| **Seu (vitalício)** | Nenhum |
+| **Seu anúncio** | Preços e Retirar. O dono não aluga nem compra o próprio jogo |
 
-Limites desta versão:
+- O **admin** também vê Preços e Retirar nos anúncios dos outros.
+- **Suspenso** na empresa (aluguel em atraso): Alugar e Comprar vêm desativados em todos os jogos daquela empresa, até pagar o mês ou devolver.
+- **Pagamento**: quem marca o mês pago é o dono do jogo ou um admin, na tela de Aluguéis, nunca quem alugou. Não há cobrança de verdade, só o registro. Com um mês pago que ainda não começou, o botão do próximo mês vem desativado.
+- **Ações sem volta** (comprar, devolver, cancelar, registrar pagamento, retirar anúncio, remover membro) pedem confirmação: o primeiro clique troca o texto do botão, e só o segundo clique, em até 5 segundos, executa.
+- Os **preços** seguem as regras da API: pelo menos uma modalidade, valores maiores que zero com até 2 casas, e a venda maior que o aluguel.
+- A **capa** vem do RAWG. Sem capa (ou se a imagem não carregar), o cartão mostra um degradê azul com a inicial do jogo. A capa enviada pelo dono fica para o PR de `PUT /games/:id/cover`.
+- **Sessão vencida** (3 horas): a próxima ação leva de volta para a tela de entrada, com o aviso.
 
-- Ainda não há login, então a página mostra a visão de um único usuário. Ela ainda não separa o dono do anúncio de quem aluga ou compra: na API, o dono não pode alugar nem comprar o próprio jogo (ver [rotas da API](../../docs/api/rotas.md)).
-- Não há pagamento: clicar em Comprar já marca o jogo como seu.
-- O prazo de 30 dias aparece no status, mas a página ainda não conta os dias nem marca atrasos.
-- Os jogos e as capas enviadas ficam só na memória do navegador e voltam para os 3 exemplos ao recarregar a página. Nenhum arquivo é enviado para servidor. Os exemplos usam a capa reserva (degradê com a inicial).
-- A busca no RAWG fica para a API, para não expor a chave no navegador.
+## Segurança
+
+- O texto que vem da API entra na página sempre como texto, nunca como HTML: um nome com `<script>` aparece escrito e não roda.
+- O cookie de sessão é `HttpOnly`: o JavaScript da página nem consegue lê-lo.
+- A API manda uma `Content-Security-Policy` que só deixa rodar scripts do próprio endereço (ver [Decisões do site](../api/README.md#decisões-do-site)).
+- A chave do RAWG fica só no servidor: a busca passa pela API (`GET /rawg/games`).
 
 ## Organização dos arquivos
 
 | Arquivo | Para que serve |
 |---|---|
-| [index.html](index.html) | Estrutura da página: cabeçalho, formulário e listagem |
-| [css/styles.css](css/styles.css) | Estilização, com cores e espaçamentos em variáveis no `:root` |
-| [js/app.js](js/app.js) | Interações: validação, cadastro, aluguel, devolução, compra e remoção |
+| [index.html](index.html) | Estrutura das telas |
+| [css/styles.css](css/styles.css) | Estilos, com cores e espaçamentos em variáveis no `:root` |
+| [js/app.js](js/app.js) | Ponto de entrada: quem está logado, troca das telas e das seções, erros que valem para todas |
+| [js/api.js](js/api.js) | Todas as chamadas HTTP para a API |
+| [js/regras.js](js/regras.js) | Regras de tela, sem DOM: situação de cada jogo, ações de cada aluguel, leitura dos preços, mensagens de erro |
+| [js/dom.js](js/dom.js) | Ajudantes para montar a tela (elementos, paginação, botão com confirmação, capa) |
+| [js/formato.js](js/formato.js) | Reais, datas e plural em português |
+| [js/entrada.js](js/entrada.js) | Telas de entrar, criar conta e escolher a empresa |
+| [js/vitrine.js](js/vitrine.js) | Vitrine e cartões dos jogos |
+| [js/anunciar.js](js/anunciar.js) | Busca no RAWG e anúncio |
+| [js/alugueis.js](js/alugueis.js), [js/compras.js](js/compras.js), [js/membros.js](js/membros.js) | As outras seções |
+| [tests/](tests/) | Testes das regras e das chamadas HTTP, sem navegador |
 
-As pastas abaixo continuam reservadas para quando o frontend passar a usar um framework:
+As pastas [src/](src/) continuam reservadas para quando o site passar a usar um framework.
 
-| Pasta | Para que serve |
-|---|---|
-| [src/components/](src/components/) | Componentes de apresentação |
-| [src/pages/](src/pages/) | Páginas que buscam dados e controlam o estado |
-| [src/services/](src/services/) | Chamadas HTTP para a API |
-| [src/hooks/](src/hooks/) | Lógica reaproveitável entre componentes |
-| [tests/](tests/) | Testes automatizados do frontend |
-
-## Como rodar
-
-Não precisa instalar nada. Abra o arquivo `index.html` no navegador, com dois cliques.
-
-Se preferir abrir por um servidor local, rode a partir desta pasta:
+## Testes
 
 ```bash
-python -m http.server 5500
+npm test   # nesta pasta; não precisa instalar nada
 ```
 
-Depois, acesse `http://localhost:5500`.
+Os testes rodam no Node (`node --test`) e cobrem os módulos que não mexem na tela: [regras.js](js/regras.js) e [api.js](js/api.js), este com um `fetch` falso no lugar da rede. Os testes da API conferem que a página, o CSS e os scripts são servidos com os cabeçalhos de segurança.

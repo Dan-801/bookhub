@@ -26,16 +26,20 @@ import { rotasJogos } from "./routes/jogos.routes.js";
 import { rotasGeneros } from "./routes/generos.routes.js";
 import { rotasAlugueis } from "./routes/alugueis.routes.js";
 import { rotasCompras } from "./routes/compras.routes.js";
+import { rotasWeb, PASTA_WEB_PADRAO } from "./routes/web.routes.js";
+import { cabecalhosDeSeguranca } from "./middlewares/seguranca.js";
 import { rotaInexistente } from "./middlewares/rota-inexistente.js";
 import { tratarErros } from "./middlewares/tratar-erros.js";
 
 // rawg: o cliente da API do RAWG. Sem ele (ou sem chave), as rotas que consultam o
 // RAWG respondem 502 e o resto funciona. Os testes passam um RAWG falso.
+// pastaWeb: a pasta do site (apps/web), servido no mesmo endereço da API.
 export function criarApp({
   db,
   repositorios = criarRepositorios(db),
   senha = criarSenhaService(),
   rawg = criarRawgClient(),
+  pastaWeb = PASTA_WEB_PADRAO,
 }) {
   const authService = criarAuthService({ repositorios, senha });
   const usuariosService = criarUsuariosService({ repositorios, senha });
@@ -50,6 +54,7 @@ export function criarApp({
   const app = express();
 
   app.disable("x-powered-by"); // não anunciar que é Express
+  app.use(cabecalhosDeSeguranca);
   app.use(express.json({ limit: "100kb" }));
 
   app.use(rotasHealth({ db }));
@@ -61,6 +66,8 @@ export function criarApp({
   app.use(rotasGeneros({ generosService }));
   app.use(rotasAlugueis({ alugueisService, exigirLogin }));
   app.use(rotasCompras({ comprasService, exigirLogin }));
+  // O site vem depois das rotas da API: um arquivo nunca toma o lugar de uma rota.
+  app.use(rotasWeb({ pastaWeb }));
 
   app.use(rotaInexistente);
   app.use(tratarErros);

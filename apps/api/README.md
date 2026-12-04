@@ -34,12 +34,22 @@ Responsável pelos anúncios de jogos (com a ficha vinda do RAWG), pelo aluguel 
 | `POST` | `/loans/:id/return` | Devolve o jogo ou cancela a inscrição (quem alugou ou admin) |
 | `POST` `GET` | `/purchases` | Compra um jogo (encerra o aluguel em aberto dele) ou lista as compras |
 | `GET` | `/purchases/:id` | Mostra uma compra |
+| `GET` | `/`, `/css/*`, `/js/*` | Serve o site ([apps/web/](../web/)) no mesmo endereço da API |
 
 O que cada rota valida e responde está em [docs/api/rotas.md](../../docs/api/rotas.md#usuários). Ainda falta a capa enviada pelo dono (`PUT /games/:id/cover`).
 
 ### Como testar o login
 
-As contas do `seed.sql` não entram: a senha delas é só um marcador. Para testar, pelo Postman ou outro cliente que guarde o cookie:
+**Pelo site:** com a API no ar, abra `http://127.0.0.1:3000`. Dá para criar uma conta na própria página, ou entrar com as contas do seed depois de dar uma senha a elas:
+
+```bash
+npm run senha-dev                       # todas as contas do seed que ainda estão sem login
+npm run senha-dev -- dani@example.com   # só as contas indicadas (troca a senha)
+```
+
+O script gera uma senha aleatória para cada conta e mostra no terminal uma única vez. Ele só roda com `DB_HOST` apontando para o próprio computador, para não mexer no banco do EasyPanel por engano.
+
+**Pelo Postman** ou outro cliente que guarde o cookie (as contas do `seed.sql` não entram sem o `senha-dev`, porque a senha delas é só um marcador):
 
 1. `POST /users` com nome, e-mail e senha.
 2. `POST /auth/login` com o e-mail e a senha. A conta ainda não tem empresa, então `active_company` vem `null`.
@@ -94,11 +104,12 @@ npm run dev     # sobe a API e reinicia sozinha a cada arquivo salvo
 npm start       # sobe a API sem reiniciar sozinha
 npm test        # roda os testes (não precisa de MySQL ligado)
 npm run test:mysql  # roda os testes de integração com o MySQL local (lê o .env)
+npm run senha-dev   # dá uma senha de teste às contas do seed, só no banco local
 ```
 
 O `npm test` é o que roda no CI. O `test:mysql` roda os arquivos `tests/*.mysql.test.js`, que conferem o SQL dos repositórios contra o banco local, com o seed carregado. Eles usam o RAWG falso, sem rede. Criam contas `integ-...@teste.local`, empresas `integ-...`, jogos, aluguéis, pagamentos, compras e um gênero de teste, e apagam tudo no fim. Os dados do seed são só lidos.
 
-Com a API no ar, abra `http://127.0.0.1:3000/health`. A resposta esperada é:
+Com a API no ar, o site abre em `http://127.0.0.1:3000`, e `http://127.0.0.1:3000/health` mostra se o banco responde. A resposta esperada é:
 
 ```json
 { "status": "ok", "db": "ok" }
@@ -148,3 +159,10 @@ Se aparecer `503` com `DB_UNAVAILABLE`, o banco não está ligado ou o `.env` es
 - **Corridas que o banco barra:** duas inscrições do mesmo jogo (`UNIQUE` com `open_flag`) e duas compras do mesmo jogo (`UNIQUE user_id, game_id`). A API só traduz o erro para `409`.
 - **A compra que vem do aluguel** encerra o aluguel e grava o `loan_id` na mesma transação. Se a compra falhar, o aluguel continua aberto.
 - **Quem alugou não marca o próprio pagamento**, nem sendo admin. O dono do jogo não devolve no lugar de quem alugou.
+
+## Decisões do site
+
+- **A API serve o site** (pasta `apps/web`), no mesmo endereço. Assim o cookie de sessão (`HttpOnly`, `SameSite=Lax`) vai junto em toda chamada da página, sem CORS e sem guardar token no JavaScript. No deploy, a imagem precisa levar as duas pastas, `apps/api` e `apps/web`.
+- **Só a página e as pastas `css/` e `js/` ficam públicas.** README, testes e `package.json` do site não são servidos. As rotas do site vêm depois das rotas da API, então um arquivo nunca toma o lugar de uma rota. Sem a pasta do site, essas rotas só respondem `404`.
+- **Cabeçalhos de segurança em todas as respostas** ([src/middlewares/seguranca.js](src/middlewares/seguranca.js)): `Content-Security-Policy` só deixa a página carregar script, estilo e chamadas do próprio endereço, e imagens do próprio endereço e de `media.rawg.io` (as capas). Junto vão `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` e `Referrer-Policy: same-origin`.
+- **Senha para as contas do seed:** o `npm run senha-dev` existe só para testar pelo site com os dados de exemplo. O seed continua sem senha nenhuma no repositório.

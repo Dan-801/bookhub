@@ -1,5 +1,5 @@
 /* ==========================================================
-   STAYVILE — estilos da página inicial
+   STAYVILE — estilos da página
    Visual de vitrine escura, com destaque em azul.
    Os valores visuais ficam em variáveis (tokens) no :root.
    ========================================================== */
@@ -21,6 +21,7 @@
   --cor-alerta: #fbbf24;
   --cor-alerta-fundo: rgba(251, 191, 36, 0.12);
   --cor-erro: #f87171;
+  --cor-erro-fundo: rgba(248, 113, 113, 0.12);
 
   --fonte: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --raio: 8px;
@@ -135,7 +136,8 @@ label {
   color: var(--cor-texto-suave);
 }
 
-input {
+input,
+select {
   width: 100%;
   min-width: 0; /* impede que o campo de arquivo alargue a coluna */
   font: inherit;
@@ -151,7 +153,12 @@ input::placeholder {
   color: #5d687e;
 }
 
-input:focus {
+select {
+  cursor: pointer;
+}
+
+input:focus,
+select:focus {
   outline: 2px solid var(--cor-primaria);
   outline-offset: 0;
   border-color: var(--cor-primaria);
@@ -180,16 +187,8 @@ input[type="file"]::file-selector-button:hover {
   background: rgba(59, 130, 246, 0.15);
 }
 
-.previa-capa {
-  width: 100%;
-  aspect-ratio: 315 / 250;
-  object-fit: cover;
-  border-radius: 6px;
-  border: 1px solid var(--cor-borda);
-  margin-top: 6px;
-}
-
-input:disabled {
+input:disabled,
+select:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
@@ -301,6 +300,17 @@ input[type="checkbox"].invalido {
   border-color: var(--cor-erro);
 }
 
+.botao--confirmar,
+.botao--confirmar:hover {
+  background: var(--cor-alerta);
+  border-color: var(--cor-alerta);
+  color: #1a1300;
+}
+
+.botao[aria-busy="true"] {
+  cursor: progress;
+}
+
 .botao:disabled {
   opacity: 0.4;
   cursor: not-allowed;
@@ -315,13 +325,11 @@ input[type="checkbox"].invalido {
 /* ---------- Vitrine (acervo) ---------- */
 
 .vitrine__topo {
-  margin-bottom: var(--espaco);
-}
-
-.aviso {
-  margin: 4px 0 0;
-  color: var(--cor-texto-suave);
-  font-size: 0.85rem;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--espaco);
+  margin-bottom: 12px;
 }
 
 .lista-jogos {
@@ -461,9 +469,454 @@ input[type="checkbox"].invalido {
   color: var(--cor-alerta);
 }
 
-.status--comprado {
+.status--comprado,
+.status--dono {
   background: rgba(59, 130, 246, 0.18);
   color: var(--cor-primaria-clara);
+}
+
+.status--pendente {
+  background: rgba(143, 155, 179, 0.15);
+  color: var(--cor-texto);
+}
+
+.status--atraso {
+  background: var(--cor-erro-fundo);
+  color: var(--cor-erro);
+}
+
+.status--encerrado {
+  background: transparent;
+  border: 1px solid var(--cor-borda);
+  color: var(--cor-texto-suave);
+}
+
+/* ---------- Topo: navegação e sessão ---------- */
+
+.navegacao {
+  display: flex;
+  gap: 4px;
+  margin-right: auto;
+  margin-left: calc(var(--espaco) * 1.5);
+}
+
+.navegacao a {
+  color: var(--cor-texto-suave);
+  text-decoration: none;
+  font-size: 0.9rem;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 6px;
+}
+
+.navegacao a:hover {
+  color: var(--cor-texto);
+  background: var(--cor-superficie-alta);
+}
+
+.navegacao a[aria-current="page"] {
+  color: var(--cor-primaria-clara);
+  background: rgba(59, 130, 246, 0.15);
+}
+
+.sessao {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sessao select {
+  width: auto;
+  max-width: 220px;
+  font-size: 0.85rem;
+  padding: 6px 8px;
+}
+
+.usuario {
+  color: var(--cor-texto-suave);
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+/* ---------- Faixa de suspensão e aviso flutuante ---------- */
+
+.faixa {
+  margin: 0;
+  padding: 10px var(--espaco);
+  text-align: center;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.faixa--alerta {
+  background: var(--cor-erro-fundo);
+  color: var(--cor-erro);
+  border-bottom: 1px solid var(--cor-erro);
+}
+
+.aviso-flutuante {
+  position: fixed;
+  right: var(--espaco);
+  bottom: var(--espaco);
+  z-index: 20;
+  max-width: 420px;
+  padding: 12px 16px;
+  border-radius: var(--raio);
+  background: var(--cor-superficie-alta);
+  border: 1px solid var(--cor-borda);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  font-size: 0.9rem;
+}
+
+.aviso-flutuante--sucesso {
+  border-color: var(--cor-sucesso);
+}
+
+.aviso-flutuante--erro {
+  border-color: var(--cor-erro);
+  color: var(--cor-erro);
+}
+
+/* ---------- Telas de entrada e de empresa ---------- */
+
+.tela-central {
+  min-height: calc(100vh - 140px);
+  display: grid;
+  place-items: center;
+  align-content: center;
+  padding: calc(var(--espaco) * 2) var(--espaco);
+}
+
+.cartao {
+  width: 100%;
+  max-width: 420px;
+  background: var(--cor-superficie);
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio);
+  padding: calc(var(--espaco) * 1.5);
+  display: grid;
+  gap: 12px;
+}
+
+.cartao__rodape {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.subtitulo {
+  margin: 8px 0 0;
+  font-size: 0.95rem;
+}
+
+.troca {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--cor-texto-suave);
+}
+
+.link {
+  font: inherit;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--cor-primaria-clara);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.formulario--linha {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.formulario--linha select,
+.formulario--linha .botao {
+  flex: none;
+  width: auto;
+}
+
+.lista-empresas {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.empresa {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font: inherit;
+  text-align: left;
+  color: var(--cor-texto);
+  background: var(--cor-fundo);
+  border: 1px solid var(--cor-borda);
+  border-radius: 6px;
+  padding: 10px 12px;
+  cursor: pointer;
+}
+
+.empresa:hover,
+.empresa[aria-current="true"] {
+  border-color: var(--cor-primaria);
+}
+
+/* ---------- Anunciar: resultados do RAWG ---------- */
+
+.resultados-rawg {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.resultado {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: inherit;
+  text-align: left;
+  color: var(--cor-texto);
+  background: var(--cor-fundo);
+  border: 1px solid var(--cor-borda);
+  border-radius: 6px;
+  padding: 6px;
+  cursor: pointer;
+}
+
+.resultado:hover:not(:disabled) {
+  border-color: var(--cor-primaria);
+}
+
+.resultado:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.resultado__capa {
+  flex: none;
+  width: 56px;
+  height: 40px;
+  object-fit: cover;
+  border-radius: 4px;
+  font-size: 1rem;
+}
+
+.resultado__texto {
+  display: grid;
+  min-width: 0;
+  font-size: 0.85rem;
+}
+
+.resultado__texto strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.escolhido {
+  display: grid;
+  gap: 8px;
+}
+
+.escolhido p {
+  margin: 0;
+}
+
+.escolhido__capa {
+  width: 100%;
+  aspect-ratio: 315 / 250;
+  object-fit: cover;
+  border-radius: 6px;
+}
+
+/* ---------- Vitrine: filtros, dono e formulário de preços ---------- */
+
+.filtros {
+  display: grid;
+  grid-template-columns: 1fr 180px 180px;
+  gap: 8px;
+  margin-bottom: var(--espaco);
+}
+
+.jogo__dono {
+  margin: 0;
+  color: var(--cor-texto-suave);
+  font-size: 0.8rem;
+}
+
+.precos-form {
+  width: 100%;
+  margin-top: 6px;
+  padding: 10px;
+  border: 1px solid var(--cor-borda);
+  border-radius: 6px;
+  background: var(--cor-superficie);
+}
+
+.precos-form p {
+  margin: 0;
+}
+
+/* ---------- Painéis: aluguéis, compras e membros ---------- */
+
+.painel {
+  max-width: var(--largura-maxima);
+  margin: 0 auto;
+  padding: calc(var(--espaco) * 1.5) var(--espaco);
+  display: grid;
+  gap: var(--espaco);
+}
+
+.painel__topo {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--espaco);
+}
+
+.painel__topo p {
+  margin: 4px 0 0;
+  max-width: 640px;
+}
+
+.painel__topo select {
+  width: auto;
+}
+
+.registros {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.registro {
+  background: var(--cor-superficie);
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio);
+  padding: 12px var(--espaco);
+  display: grid;
+  gap: 8px;
+}
+
+.registro--alerta {
+  border-color: var(--cor-erro);
+}
+
+.registro--linha {
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+}
+
+.registro__principal {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.registro__dados {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px var(--espaco);
+}
+
+.registro__dados dt {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--cor-texto-suave);
+}
+
+.registro__dados dd {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.registro__acoes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.registro__acoes select {
+  width: auto;
+  font-size: 0.85rem;
+  padding: 6px 8px;
+}
+
+.registro__meses {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 0.85rem;
+}
+
+/* ---------- Paginação ---------- */
+
+.paginacao {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  margin-top: var(--espaco);
+}
+
+.paginacao--compacta {
+  margin: 0 0 12px;
+  gap: 6px;
+}
+
+.paginacao--compacta .botao {
+  padding: 5px 10px;
+}
+
+.paginacao__texto {
+  color: var(--cor-texto-suave);
+  font-size: 0.85rem;
+}
+
+/* ---------- Utilitários ---------- */
+
+.texto-suave {
+  color: var(--cor-texto-suave);
+}
+
+.texto-pequeno {
+  font-size: 0.8rem;
+}
+
+.cartao p,
+.lateral p.texto-suave {
+  margin: 0;
+}
+
+/* Some da tela, mas o leitor de tela continua lendo (rótulos de campos). */
+.visualmente-oculto {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+[hidden] {
+  display: none !important;
 }
 
 /* ---------- Rodapé ---------- */
@@ -478,9 +931,35 @@ input[type="checkbox"].invalido {
 
 /* ---------- Telas pequenas ---------- */
 
+@media (max-width: 960px) {
+  .topo__conteudo {
+    flex-wrap: wrap;
+  }
+
+  .navegacao {
+    order: 3;
+    width: 100%;
+    margin: 0;
+  }
+}
+
 @media (max-width: 760px) {
   .layout {
     grid-template-columns: 1fr;
+  }
+
+  .filtros {
+    grid-template-columns: 1fr;
+  }
+
+  .painel__topo,
+  .registro--linha {
+    grid-template-columns: 1fr;
+    flex-direction: column;
+  }
+
+  .sessao .usuario {
+    display: none;
   }
 
   .lateral {
