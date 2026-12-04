@@ -114,6 +114,14 @@ Códigos usados até agora:
 | `GAME_CURRENTLY_LOANED` | 409 | Desativar conta ou remover membro com jogo anunciado que está alugado agora |
 | `GAME_ALREADY_LISTED` | 409 | Anunciar um jogo que o usuário já anuncia na empresa ativa, inclusive anúncio retirado |
 | `INTERNAL_ERROR` | 500 | Erro inesperado |
+| `USER_SUSPENDED` | 403 | Alugar ou comprar estando suspenso na empresa (aluguel com pagamento em atraso) |
+| `RENTAL_NOT_OFFERED` | 409 | Alugar jogo sem `rental_price` |
+| `SALE_NOT_OFFERED` | 409 | Comprar jogo sem `sale_price` |
+| `OWN_GAME` | 409 | O dono alugando ou comprando o próprio jogo |
+| `GAME_ALREADY_LOANED` | 409 | Já há aluguel em aberto (inclusive pendente) desse jogo para o usuário |
+| `GAME_ALREADY_OWNED` | 409 | O usuário já comprou o jogo (vale para alugar e para comprar de novo) |
+| `LOAN_CLOSED` | 409 | Pagar ou devolver um aluguel já encerrado |
+| `ALREADY_PAID_AHEAD` | 409 | Pagar mais um mês quando já há um mês pago que ainda não começou |
 | `RAWG_UNAVAILABLE` | 502 | O RAWG não respondeu, demorou mais de 8 s, respondeu com erro, ou a chave do RAWG não está configurada no servidor |
 | `DB_UNAVAILABLE` | 503 | Só no `GET /health` |
 
@@ -154,15 +162,15 @@ Os demais entram com as rotas que os usam.
 | `POST` | `/genres` | Cadastrar gênero a partir do RAWG | Admin da plataforma (pendente) |
 | `PATCH` | `/genres/:id` | Renomear gênero | Admin da plataforma (pendente) |
 | `DELETE` | `/genres/:id` | Excluir gênero | Admin da plataforma (pendente) |
-| `POST` | `/loans` | Inscrever-se no aluguel de um jogo | Membro |
-| `GET` | `/loans` | Listar aluguéis | Membro |
-| `GET` | `/loans/:id` | Ver um aluguel | Dono ou admin |
-| `POST` | `/loans/:id/payments` | Registrar o pagamento do próximo mês | Dono do jogo ou admin |
-| `GET` | `/loans/:id/payments` | Listar os meses pagos | Dono ou admin |
-| `POST` | `/loans/:id/return` | Devolver ou cancelar | Dono ou admin |
-| `POST` | `/purchases` | Comprar um jogo | Membro |
-| `GET` | `/purchases` | Listar compras | Membro |
-| `GET` | `/purchases/:id` | Ver uma compra | Dono ou admin |
+| `POST` | `/loans` | Inscrever-se no aluguel de um jogo. Implementada | Membro |
+| `GET` | `/loans` | Listar aluguéis. Implementada | Membro |
+| `GET` | `/loans/:id` | Ver um aluguel. Implementada | Dono ou admin |
+| `POST` | `/loans/:id/payments` | Registrar o pagamento do próximo mês. Implementada | Dono do jogo ou admin |
+| `GET` | `/loans/:id/payments` | Listar os meses pagos. Implementada | Dono ou admin |
+| `POST` | `/loans/:id/return` | Devolver ou cancelar. Implementada | Dono ou admin |
+| `POST` | `/purchases` | Comprar um jogo. Implementada | Membro |
+| `GET` | `/purchases` | Listar compras. Implementada | Membro |
+| `GET` | `/purchases/:id` | Ver uma compra. Implementada | Dono ou admin |
 
 ## Usuários
 
@@ -750,6 +758,26 @@ Como os jogos, os gêneros vêm do RAWG (`rawg_id` é obrigatório e único). Os
 
 O aluguel é uma **assinatura mensal** ([ADR 0005](../adr/0005-aluguel-como-assinatura-mensal.md)). O usuário se inscreve, o dono do jogo ou um admin da empresa registra o pagamento de cada mês, e o jogo fica com o usuário enquanto os meses forem pagos. Tudo acontece dentro da empresa ativa: o jogo, quem aluga e quem marca o pagamento são da mesma empresa, e o banco recusa a mistura ([ADR 0009](../adr/0009-multi-tenant-com-empresas.md)).
 
+Formato do **aluguel**, usado em todas as rotas de `/loans`:
+
+```json
+{
+  "id": 3,
+  "status": "active",
+  "game": { "id": 2, "name": "Stardew Valley" },
+  "user": { "id": 4, "name": "Carla" },
+  "owner": { "id": 2, "name": "Dani" },
+  "rental_price": 7.5,
+  "loaned_at": "2026-11-29T12:24:58.000Z",
+  "returned_at": null,
+  "months_paid": 1,
+  "paid_until": "2026-12-29T12:24:58.000Z",
+  "renewal_deadline": "2026-12-26T12:24:58.000Z"
+}
+```
+
+`user` é quem alugou, e `owner` é o dono do jogo. `status`, `months_paid`, `paid_until` e `renewal_deadline` vêm da view `loans_status`. Sem mês pago, `months_paid` é `0`, e `paid_until` e `renewal_deadline` são `null`.
+
 Não existe rota para apagar ou editar aluguel nem pagamento. Como diz a modelagem, isso é histórico: um lançamento errado se corrige com a devolução ou com um novo registro.
 
 ### Regras dos aluguéis
@@ -847,12 +875,12 @@ Não existe rota para apagar ou editar aluguel nem pagamento. Como diz a modelag
 - **Validações:**
   - O aluguel não pode estar encerrado (`returned`).
   - Não registra um mês novo enquanto houver outro mês pago que ainda não começou. Ou seja, dá para pagar no máximo um mês adiantado.
-- **O que o backend faz:** grava o mês seguinte (`period_number` = último + 1) com `amount` = mensalidade do aluguel, `paid_at` = agora e `marked_by` = usuário logado. O início do mês (`period_start`) é a hora do pagamento, no 1º mês, ou o vencimento do mês anterior, nos seguintes. O banco calcula o vencimento (+30 dias).
+- **O que o backend faz:** numa transação, com a linha do aluguel travada (`SELECT ... FOR UPDATE`, para dois pagamentos ao mesmo tempo esperarem um pelo outro), grava o mês seguinte (`period_number` = último + 1) com `amount` = mensalidade do aluguel, `paid_at` = agora e `marked_by` = usuário logado. O início do mês (`period_start`) é a hora do pagamento, no 1º mês, ou o vencimento do mês anterior, nos seguintes. O banco calcula o vencimento (+30 dias).
 - Se o aluguel estava `payment_overdue`, ele volta a `active` e, se era o único, a suspensão acaba na hora.
 
 | Status | Quando |
 |---|---|
-| `201` | Pagamento registrado. Retorna o mês pago e o aluguel atualizado |
+| `201` | Pagamento registrado. Retorna `{ "payment": {...}, "loan": {...} }`: o mês pago (no formato do `GET /loans/:id/payments`) e o aluguel atualizado |
 | `400` | `id` com formato inválido ou body enviado |
 | `401` | Não há login válido |
 | `403` | Usuário logado não é o dono do jogo nem admin (inclusive quem alugou) |
@@ -864,7 +892,7 @@ Não existe rota para apagar ou editar aluguel nem pagamento. Como diz a modelag
 - **Objetivo:** listar os meses pagos de um aluguel.
 - **Acesso:** quem alugou, o dono do jogo ou admin.
 - **Parâmetro:** `id` do aluguel.
-- **Resposta:** cada mês com `period_number`, `period_start`, `period_end`, `amount`, `paid_at` e quem marcou (`marked_by`: `id` e `name`). Ordem: do 1º mês para o último.
+- **Resposta:** `{ "data": [...] }`. Cada mês com `id`, `period_number`, `period_start`, `period_end`, `amount`, `paid_at` e quem marcou (`marked_by`: `id` e `name`). Ordem: do 1º mês para o último.
 
 | Status | Quando |
 |---|---|
@@ -888,15 +916,17 @@ Não existe rota para apagar ou editar aluguel nem pagamento. Como diz a modelag
 | Status | Quando |
 |---|---|
 | `200` | Devolução registrada. Retorna o aluguel com `status = returned` |
-| `400` | `id` com formato inválido |
+| `400` | `id` com formato inválido ou body enviado |
 | `401` | Não há login válido |
-| `403` | Membro tentando devolver aluguel de outro usuário |
+| `403` | Membro tentando devolver aluguel de outro usuário (o dono do jogo também não devolve) |
 | `404` | Aluguel não existe ou é de outra empresa |
-| `409` | Aluguel já encerrado |
+| `409` | Aluguel já encerrado (`LOAN_CLOSED`) |
 
 ## Compras
 
-A compra é vitalícia: o jogo fica com o comprador para sempre, mesmo que o dono retire o anúncio depois. Não existe rota para apagar ou editar compra. Reembolso fica fora do MVP.
+A compra é vitalícia: o jogo fica com o comprador para sempre, mesmo que o dono retire o anúncio depois.
+
+Formato da **compra**: `{ "id", "game": { "id", "name" }, "user": { "id", "name" }, "owner": { "id", "name" }, "sale_price", "loan_id", "purchased_at" }`, em que `user` é quem comprou e `loan_id` é o aluguel que a compra encerrou (ou `null`, na compra direta). Não existe rota para apagar ou editar compra. Reembolso fica fora do MVP.
 
 ### Regras das compras
 
@@ -923,7 +953,7 @@ A compra é vitalícia: o jogo fica com o comprador para sempre, mesmo que o don
   - **O usuário não pode estar suspenso.**
   - **O usuário não pode já ter comprado o jogo.**
   - **O usuário não pode ser o dono do jogo.**
-  - `purchased_at`, `sale_price` e `loan_id` não são aceitos. O backend grava `purchased_at` com a hora atual, copia `sale_price` do jogo e, se houver aluguel em aberto desse jogo para o usuário, encerra o aluguel e preenche `loan_id`.
+  - `purchased_at`, `sale_price` e `loan_id` não são aceitos. O backend grava `purchased_at` com a hora atual, copia `sale_price` do jogo e, se houver aluguel em aberto desse jogo para o usuário, encerra o aluguel e preenche `loan_id`. As duas coisas vão numa transação: se a compra falhar, o aluguel continua aberto.
 
 | Status | Quando |
 |---|---|

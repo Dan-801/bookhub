@@ -28,8 +28,14 @@ Responsável pelos anúncios de jogos (com a ficha vinda do RAWG), pelo aluguel 
 | `GET` `PATCH` `DELETE` | `/games/:id` | Vê a ficha, altera os preços ou retira o anúncio (dono ou admin) |
 | `PUT` | `/games/:id/genres` | Troca a lista de gêneros do jogo (dono ou admin) |
 | `GET` | `/genres`, `/genres/:id` | Lista ou mostra os gêneros (públicas) |
+| `POST` `GET` | `/loans` | Inscreve-se no aluguel de um jogo, ou lista os aluguéis (os seus e os dos jogos que anuncia; o admin vê todos) |
+| `GET` | `/loans/:id` | Mostra um aluguel, com status, meses pagos e prazo calculados |
+| `POST` `GET` | `/loans/:id/payments` | Registra o próximo mês pago (dono do jogo ou admin) ou lista os meses |
+| `POST` | `/loans/:id/return` | Devolve o jogo ou cancela a inscrição (quem alugou ou admin) |
+| `POST` `GET` | `/purchases` | Compra um jogo (encerra o aluguel em aberto dele) ou lista as compras |
+| `GET` | `/purchases/:id` | Mostra uma compra |
 
-O que cada rota valida e responde está em [docs/api/rotas.md](../../docs/api/rotas.md#usuários). Ainda faltam a capa enviada pelo dono (`PUT /games/:id/cover`), os aluguéis e as compras.
+O que cada rota valida e responde está em [docs/api/rotas.md](../../docs/api/rotas.md#usuários). Ainda falta a capa enviada pelo dono (`PUT /games/:id/cover`).
 
 ### Como testar o login
 
@@ -90,7 +96,7 @@ npm test        # roda os testes (não precisa de MySQL ligado)
 npm run test:mysql  # roda os testes de integração com o MySQL local (lê o .env)
 ```
 
-O `npm test` é o que roda no CI. O `test:mysql` roda os arquivos `tests/*.mysql.test.js`, que conferem o SQL dos repositórios contra o banco local, com o seed carregado. Eles usam o RAWG falso, sem rede. Criam contas `integ-...@teste.local`, empresas `integ-...`, jogos e um gênero de teste, e apagam tudo no fim. Os dados do seed são só lidos.
+O `npm test` é o que roda no CI. O `test:mysql` roda os arquivos `tests/*.mysql.test.js`, que conferem o SQL dos repositórios contra o banco local, com o seed carregado. Eles usam o RAWG falso, sem rede. Criam contas `integ-...@teste.local`, empresas `integ-...`, jogos, aluguéis, pagamentos, compras e um gênero de teste, e apagam tudo no fim. Os dados do seed são só lidos.
 
 Com a API no ar, abra `http://127.0.0.1:3000/health`. A resposta esperada é:
 
@@ -132,3 +138,13 @@ Se aparecer `503` com `DB_UNAVAILABLE`, o banco não está ligado ou o `.env` es
 - **Preços vão como número na resposta.** O mysql2 devolve `DECIMAL` como texto (`"9.90"`), e o model converte. No body, preço em texto (`"9.90"`) é recusado.
 - **Regras de preço no `PATCH`** contam o preço que não foi enviado. O `CHECK` do banco é a segunda trava.
 - **Quem sai da empresa tem os anúncios dela retirados**, e eles somem da vitrine.
+
+## Decisões dos aluguéis e das compras
+
+- **O status vem da view `loans_status`** ([ADR 0005](../../docs/adr/0005-aluguel-como-assinatura-mensal.md)). A API lê `status`, meses pagos, vencimento e prazo da view, em vez de repetir a regra. A suspensão (`is_suspended`) também sai dela, filtrada pela empresa.
+- **As regras comuns ficam num lugar só** ([src/services/consumo.js](src/services/consumo.js)): para quem é o pedido, se o jogo e a pessoa são da empresa ativa e se ela está suspensa. As duas rotas respondem na mesma ordem: `403`, `404`, `403 USER_SUSPENDED` e os `409`.
+- **Pagamento com a linha do aluguel travada** (`SELECT ... FOR UPDATE`). Dois pagamentos ao mesmo tempo esperam um pelo outro. O segundo enxerga o mês que o primeiro gravou e recebe `409 ALREADY_PAID_AHEAD`, em vez de duplicar o mês.
+- **O 1º mês começa no pagamento; os seguintes, no vencimento do anterior**, mesmo pagos atrasados. O vencimento (+30 dias) é calculado pelo banco (coluna gerada), e "o mês já começou" usa o relógio do banco.
+- **Corridas que o banco barra:** duas inscrições do mesmo jogo (`UNIQUE` com `open_flag`) e duas compras do mesmo jogo (`UNIQUE user_id, game_id`). A API só traduz o erro para `409`.
+- **A compra que vem do aluguel** encerra o aluguel e grava o `loan_id` na mesma transação. Se a compra falhar, o aluguel continua aberto.
+- **Quem alugou não marca o próprio pagamento**, nem sendo admin. O dono do jogo não devolve no lugar de quem alugou.
