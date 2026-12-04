@@ -1,7 +1,7 @@
 # ADR 0002 - MySQL como banco de dados
 
 ## Status
-Aceito
+Aceito. A parte do UUID foi substituída pelo [ADR 0008](0008-chaves-inteiras-com-auto-increment.md)
 
 ## Contexto
 A modelagem (`docs/architecture/modelagem-dados.md`) e as rotas (`docs/api/rotas.md`) já estão definidas, e a próxima entrega do curso é criar o banco de verdade como serviço no EasyPanel do grupo DevHub. A aula de Banco de Dados Intermediário usa MySQL, e o serviço do grupo será MySQL.

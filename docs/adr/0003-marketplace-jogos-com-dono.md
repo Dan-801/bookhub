@@ -1,7 +1,7 @@
 # ADR 0003 - Marketplace: cada jogo tem um dono
 
 ## Status
-Aceito
+Aceito. O `admin` passou a ser por empresa no [ADR 0009](0009-multi-tenant-com-empresas.md)
 
 ## Contexto
 O tema do curso é o BookHub, uma biblioteca em que a própria plataforma tem o acervo e empresta as obras. Na primeira modelagem da STAYVILE era assim também: um acervo de jogos e os empréstimos.

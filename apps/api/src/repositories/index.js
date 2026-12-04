@@ -5,11 +5,15 @@
 
 import { criarUsuariosRepository } from "./usuarios.repository.js";
 import { criarSessoesRepository } from "./sessoes.repository.js";
+import { criarEmpresasRepository } from "./empresas.repository.js";
+import { criarMembrosRepository } from "./membros.repository.js";
 
 function montar(db) {
   return {
     usuarios: criarUsuariosRepository(db),
     sessoes: criarSessoesRepository(db),
+    empresas: criarEmpresasRepository(db),
+    membros: criarMembrosRepository(db),
   };
 }
 

@@ -27,9 +27,10 @@ export function naoAutenticado(message = "É preciso entrar na conta.", code = "
   return new AppError(401, code, message);
 }
 
-// Logado, mas sem permissão para a operação.
-export function semPermissao(message = "Você não tem permissão para esta operação.") {
-  return new AppError(403, "FORBIDDEN", message);
+// Logado, mas sem permissão para a operação. O código muda quando quem chamou
+// precisa saber o motivo (NOT_A_MEMBER, NO_ACTIVE_COMPANY).
+export function semPermissao(message = "Você não tem permissão para esta operação.", code = "FORBIDDEN") {
+  return new AppError(403, code, message);
 }
 
 // Dados válidos que contrariam uma regra do negócio.
