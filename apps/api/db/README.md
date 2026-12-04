@@ -46,6 +46,8 @@ Criado em 02/12/2026 (e recriado no mesmo dia com o schema da assinatura mensal)
 5. Em **Imagem Docker**, escreva `mysql:8.4`. Vazio, ele usaria a versão mais recente (`mysql:9`). Os `CHECK` do schema só funcionam a partir da 8.0.16.
 6. **Criar** e espere a bolinha do serviço ficar verde.
 
+Em 04/12/2026 as tabelas foram recriadas com o schema multi-tenant, pelo console, seguindo [Atualizar um banco com o schema antigo](#atualizar-um-banco-com-o-schema-antigo). Antes havia só os dados do seed. Depois, a estrutura foi conferida contra o banco local: o MD5 das colunas, constraints, chaves e regras das FKs saiu igual nos dois (51 constraints). Uma inserção misturando empresas foi recusada com `ERROR 1452 (fk_loans_game)`.
+
 ### Conectar
 
 - **De dentro do EasyPanel** (a API, quando estiver lá): use o host interno que aparece em *Credentials*, na porta `3306`.
