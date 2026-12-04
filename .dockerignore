@@ -1,0 +1,11 @@
+# O que não vai para o build da imagem (o Dockerfile copia só o necessário,
+# mas isto também deixa segredos e pastas pesadas fora do contexto do build).
+.git
+.github
+.vscode
+.env
+.env.*
+**/node_modules
+**/uploads
+docs
+packages
