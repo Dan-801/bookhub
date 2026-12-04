@@ -7,11 +7,23 @@ Scripts do banco da STAYVILE em **MySQL 8.4**. O banco roda em dois lugares, com
 
 | Arquivo | O que faz | Quando rodar |
 |---|---|---|
-| `schema.sql` | Cria as 8 tabelas, na ordem pai → filho, e a view `loans_status` (status calculado dos aluguéis) | Uma vez, com o banco vazio |
-| `seed.sql` | Dados de exemplo: os 19 gêneros do RAWG, 5 usuários, os 3 jogos da página com os gêneros, um aluguel de cada status, mensalidades e compras | Depois do schema, só em desenvolvimento |
-| `testes.sql` | Consultas com JOIN (inclusive a N:N de gêneros), 11 erros de propósito (FK, CHECK, UNIQUE, colunas geradas) e UPDATE seguro | Depois do seed, um bloco por vez |
+| `schema.sql` | Cria as 10 tabelas (multi-tenant, com `companies` e `company_users`), na ordem pai → filho, e a view `loans_status` (status calculado dos aluguéis) | Uma vez, com o banco vazio |
+| `seed.sql` | Dados de exemplo: 2 empresas, 5 usuários com papéis diferentes em cada empresa, os 19 gêneros do RAWG, os jogos da página com os gêneros, um aluguel de cada status, mensalidades e compras | Depois do schema, só em desenvolvimento |
+| `testes.sql` | Consultas com JOIN (inclusive as N:N de usuários × empresas e de jogos × gêneros), 17 erros de propósito (FK, FK composta entre empresas, CHECK, UNIQUE, ENUM, colunas geradas) e UPDATE seguro | Depois do seed, um bloco por vez |
 
-A modelagem completa e as regras estão em [modelagem-dados.md](../../../docs/architecture/modelagem-dados.md). A escolha do MySQL está no [ADR 0002](../../../docs/adr/0002-mysql-como-banco.md), e o aluguel como assinatura mensal no [ADR 0005](../../../docs/adr/0005-aluguel-como-assinatura-mensal.md).
+A modelagem completa e as regras estão em [modelagem-dados.md](../../../docs/architecture/modelagem-dados.md). A escolha do MySQL está no [ADR 0002](../../../docs/adr/0002-mysql-como-banco.md), o aluguel como assinatura mensal no [ADR 0005](../../../docs/adr/0005-aluguel-como-assinatura-mensal.md), as chaves inteiras no [ADR 0008](../../../docs/adr/0008-chaves-inteiras-com-auto-increment.md) e o multi-tenant no [ADR 0009](../../../docs/adr/0009-multi-tenant-com-empresas.md).
+
+## Atualizar um banco com o schema antigo
+
+O schema de 04/12/2026 (empresas, `company_users` e chaves inteiras) não é compatível com o anterior (UUID e `users.role`): não dá para migrar coluna por coluna. Num banco **só de desenvolvimento ou de teste**, apague tudo e rode de novo:
+
+```sql
+DROP VIEW IF EXISTS loans_status;
+DROP TABLE IF EXISTS purchases, loan_payments, loans, game_genres, games, sessions,
+  company_users, genres, users, companies;
+```
+
+Depois rode `schema.sql` e `seed.sql`. O `DROP` apaga também as contas criadas pela API.
 
 ## Serviço no EasyPanel
 
@@ -75,7 +87,7 @@ Como foi montado (para refazer em outro computador):
 2. Inicializar os dados: `mysqld --defaults-file=.../my.ini --initialize-insecure`.
 3. Ligar: `mysqld --defaults-file=.../my.ini`.
 4. Como root, criar o banco `danidev` (`utf8mb4`) e o usuário `danidev` com `GRANT ALL ON danidev.*`.
-5. Rodar `schema.sql` e depois `seed.sql`. Em 02/12/2026 eles rodaram do zero sem erro, e o `testes.sql` deu os mesmos resultados do EasyPanel.
+5. Rodar `schema.sql` e depois `seed.sql`. Em 02/12/2026 eles rodaram do zero sem erro, e o `testes.sql` deu os mesmos resultados do EasyPanel. Em 04/12/2026 o banco local foi recriado com o schema multi-tenant: as consultas da parte A deram o esperado, e os 17 blocos da parte B falharam com o erro anotado em cada um.
 
 Ligar, desligar e resolver problemas: [runbook banco-local-nao-conecta](../../../docs/runbooks/banco-local-nao-conecta.md).
 
@@ -121,6 +133,8 @@ Os 19 gêneros do RAWG (`GET /api/genres`, conferidos pelo Postman em 02/12/2026
 | 17 | Card | Cartas |
 | 34 | Educational | Educativo |
 
+Os gêneros são um catálogo único, igual para todas as empresas (não têm `company_id`).
+
 Gêneros dos jogos de exemplo, como vêm do RAWG:
 
 | Jogo | Gêneros |
@@ -133,10 +147,14 @@ Ao rodar os scripts pelo console, use `mysql --default-character-set=utf8mb4` pa
 
 ## Decisões que vivem no banco
 
-- **UUID em `CHAR(36)`**, com `DEFAULT (UUID())` como reserva. A API deve gerar o id (UUID v4) antes do insert: o `UUID()` do MySQL é a versão 1, baseada em hora e máquina, e é mais previsível (ver ADR 0002).
+- **Chaves `INT UNSIGNED AUTO_INCREMENT`** (ADR 0008). O banco gera o id, e a API lê o `insertId`. O seed usa ids fixos (1, 2, 3...) para as consultas ficarem legíveis.
+- **Multi-tenant em banco único** (ADR 0009). `games`, `loans`, `loan_payments`, `purchases` e `sessions` têm `company_id`. As FKs entre elas são compostas, com o `company_id` junto (`(company_id, game_id)` → `games (company_id, id)`, `(company_id, user_id)` → `company_users`). Por isso o banco recusa um aluguel numa empresa de um jogo de outra, ou um anúncio de quem não é membro (`testes.sql`, B4 a B7).
+- **Papel por empresa em `company_users`**, com `UNIQUE (company_id, user_id)`. Sair da empresa preenche `deleted_at`; voltar reaproveita a linha.
+- **Sessão com empresa ativa** (`sessions.company_id`, pode ser vazio). A FK `(company_id, user_id)` → `company_users` garante que é uma empresa da pessoa.
 - **Colunas geradas** (o banco calcula, ninguém grava): `loan_payments.period_end` = início do mês + 30 dias, e `sessions.expires_at` = login + 3 horas.
 - **Status do aluguel calculado na view `loans_status`**: `pending_payment`, `active`, `payment_overdue` ou `returned`, com o vencimento (`paid_until`) e o prazo para pagar ou devolver (`renewal_deadline` = vencimento − 3 dias). A API lê dessa view em vez de repetir a regra.
 - **Um aluguel aberto por jogo por usuário**: a coluna gerada `open_flag` vale 1 enquanto o aluguel está aberto e NULL depois. O `UNIQUE (user_id, game_id, open_flag)` barra o segundo aluguel aberto.
+- **Suspensão por empresa**: a view `loans_status` tem `company_id`, e a API calcula `is_suspended` só com os aluguéis da empresa ativa.
 - **Sessão guarda só o hash do token** (`token_hash`, SHA-256). O token em si fica só no cookie.
-- **ON DELETE**: `sessions` e `game_genres` (lado do jogo) apagam junto. Todo o resto é `RESTRICT`, porque conta e anúncio são desativados com `deleted_at`, nunca apagados, e o histórico de aluguel, mensalidade e compra não pode sumir.
-- As demais regras (dono não aluga o próprio jogo, suspenso não aluga nem compra, quem comprou não aluga, só o dono ou admin marca pagamento, no máximo um mês adiantado) ficam nos services da API.
+- **ON DELETE**: `sessions` e `game_genres` (lado do jogo) apagam junto. Todo o resto é `RESTRICT`, porque empresa, conta, vínculo e anúncio são desativados com `deleted_at`, nunca apagados, e o histórico de aluguel, mensalidade e compra não pode sumir.
+- As demais regras (dono não aluga o próprio jogo, suspenso não aluga nem compra, quem comprou não aluga, só o dono ou admin da empresa marca pagamento, no máximo um mês adiantado, a empresa nunca fica sem admin) ficam nos services da API.
