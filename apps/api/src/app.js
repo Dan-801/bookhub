@@ -12,6 +12,8 @@ import { criarEmpresasService } from "./services/empresas.service.js";
 import { criarMembrosService } from "./services/membros.service.js";
 import { criarJogosService } from "./services/jogos.service.js";
 import { criarGenerosService } from "./services/generos.service.js";
+import { criarAlugueisService } from "./services/alugueis.service.js";
+import { criarComprasService } from "./services/compras.service.js";
 import { criarRawgClient } from "./clients/rawg.client.js";
 import { criarSenhaService } from "./services/senha.service.js";
 import { criarExigirLogin } from "./middlewares/autenticacao.js";
@@ -22,6 +24,8 @@ import { rotasEmpresas } from "./routes/empresas.routes.js";
 import { rotasMembros } from "./routes/membros.routes.js";
 import { rotasJogos } from "./routes/jogos.routes.js";
 import { rotasGeneros } from "./routes/generos.routes.js";
+import { rotasAlugueis } from "./routes/alugueis.routes.js";
+import { rotasCompras } from "./routes/compras.routes.js";
 import { rotaInexistente } from "./middlewares/rota-inexistente.js";
 import { tratarErros } from "./middlewares/tratar-erros.js";
 
@@ -39,6 +43,8 @@ export function criarApp({
   const membrosService = criarMembrosService({ repositorios });
   const jogosService = criarJogosService({ repositorios, rawg });
   const generosService = criarGenerosService({ repositorios });
+  const alugueisService = criarAlugueisService({ repositorios });
+  const comprasService = criarComprasService({ repositorios });
   const exigirLogin = criarExigirLogin({ authService });
 
   const app = express();
@@ -53,6 +59,8 @@ export function criarApp({
   app.use(rotasMembros({ membrosService, exigirLogin }));
   app.use(rotasJogos({ jogosService, exigirLogin }));
   app.use(rotasGeneros({ generosService }));
+  app.use(rotasAlugueis({ alugueisService, exigirLogin }));
+  app.use(rotasCompras({ comprasService, exigirLogin }));
 
   app.use(rotaInexistente);
   app.use(tratarErros);

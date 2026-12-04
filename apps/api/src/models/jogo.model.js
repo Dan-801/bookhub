@@ -5,6 +5,7 @@ import {
   exigirObjeto,
   camposNaoAceitos,
   lerPaginacao,
+  lerIdDaQuery,
   ehId,
   lancarSeHouver,
 } from "./validacao.js";
@@ -188,18 +189,6 @@ function conferirRegrasDePreco({ rental_price, sale_price }, problemas) {
   } else if (rental_price !== null && sale_price !== null && sale_price <= rental_price) {
     problemas.push({ field: "sale_price", message: "Precisa ser maior que rental_price." });
   }
-}
-
-function lerIdDaQuery(valor, campo, problemas) {
-  if (valor === undefined) {
-    return null;
-  }
-  const numero = Number(valor);
-  if (typeof valor !== "string" || !/^[1-9]\d*$/.test(valor) || !ehId(numero)) {
-    problemas.push({ field: campo, message: "Precisa ser um número inteiro maior que 0." });
-    return null;
-  }
-  return numero;
 }
 
 function explicarCampo(problema) {
