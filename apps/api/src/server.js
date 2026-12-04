@@ -3,10 +3,11 @@
 import { carregarConfig } from "./config/env.js";
 import { criarPool } from "./config/database.js";
 import { criarApp } from "./app.js";
+import { criarRawgClient } from "./clients/rawg.client.js";
 
 const config = carregarConfig();
 const db = criarPool(config.db);
-const app = criarApp({ db });
+const app = criarApp({ db, rawg: criarRawgClient({ apiKey: config.rawg.apiKey }) });
 
 // No Express 5, um erro ao abrir a porta (ex.: já ocupada) chega neste mesmo callback.
 const servidor = app.listen(config.port, config.host, async (erro) => {
@@ -20,6 +21,9 @@ const servidor = app.listen(config.port, config.host, async (erro) => {
   }
 
   console.log(`API da STAYVILE em http://${config.host}:${config.port}`);
+  if (!config.rawg.apiKey) {
+    console.warn("RAWG_API_KEY vazia: buscar e anunciar jogos vão responder 502.");
+  }
 
   // Só avisa: a API continua no ar e o /health mostra quando o banco voltar.
   try {

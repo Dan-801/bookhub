@@ -14,7 +14,20 @@ export function criarRepositoriosEmMemoria() {
   const empresas = new Map(); // id -> { id, name, created_at, deleted_at }
   const vinculos = new Map(); // "empresa:usuario" -> { company_id, user_id, role, created_at, deleted_at }
   const sessoes = new Map(); // id -> { id, user_id, company_id, token_hash, expires_at }
-  const proximo = { usuario: 1, empresa: 1, sessao: 1 };
+  const jogos = new Map(); // id -> { id, company_id, owner_id, rawg_id, name, ..., deleted_at }
+  const generosDoJogo = new Map(); // id do jogo -> [ids de gênero]
+  // Catálogo inicial: um pedaço dos 19 do seed, com o nome em português.
+  const generos = new Map(
+    [
+      [1, 4, "Ação"],
+      [2, 51, "Indie"],
+      [3, 83, "Plataforma"],
+      [4, 5, "RPG"],
+      [5, 14, "Simulação"],
+    ].map(([id, rawg_id, name]) => [id, { id, rawg_id, name }])
+  );
+  const jogosComAluguelEmAberto = new Set(); // ids de jogo
+  const proximo = { usuario: 1, empresa: 1, sessao: 1, jogo: 1, genero: 6 };
 
   // Situações que no banco dependem de aluguéis e jogos (ainda sem rotas).
   // Todas por "empresa:usuario", porque no banco tudo isso é por empresa.
@@ -60,6 +73,18 @@ export function criarRepositoriosEmMemoria() {
   };
   const membrosDa = (companyId) =>
     [...vinculos.values()].filter((v) => v.company_id === companyId && vinculoAtivo(companyId, v.user_id));
+  // Como o UPDATE games SET deleted_at do SQL: anota o pedido e retira os jogos que batem.
+  const retirarJogos = (filtro) => {
+    jogosRetirados.push(filtro);
+    for (const j of jogos.values()) {
+      const daEmpresa = filtro.company_id === null || j.company_id === filtro.company_id;
+      const doDono = filtro.owner_id === null || j.owner_id === filtro.owner_id;
+      if (daEmpresa && doDono && !j.deleted_at) j.deleted_at = new Date();
+    }
+  };
+  const jogosAtivosDa = (companyId) => [...jogos.values()].filter((j) => j.company_id === companyId && !j.deleted_at);
+  const comDono = (j) => ({ ...j, owner_name: usuarios.get(j.owner_id).name });
+  const comoDecimal = (valor) => (valor === null ? null : valor.toFixed(2));
   const casa = (conjunto, userId, companyId) =>
     companyId === null
       ? [...conjunto].some((k) => k.endsWith(`:${userId}`))
@@ -118,7 +143,7 @@ export function criarRepositoriosEmMemoria() {
         const u = usuarioAtivo(id);
         if (u) {
           u.deleted_at = new Date();
-          jogosRetirados.push({ company_id: null, owner_id: id });
+          retirarJogos({ company_id: null, owner_id: id });
         }
       },
     },
@@ -150,7 +175,7 @@ export function criarRepositoriosEmMemoria() {
         const c = empresaAtiva(id);
         if (c) {
           c.deleted_at = new Date();
-          jogosRetirados.push({ company_id: id, owner_id: null });
+          retirarJogos({ company_id: id, owner_id: null });
         }
       },
     },
@@ -194,7 +219,7 @@ export function criarRepositoriosEmMemoria() {
         const v = vinculoAtivo(companyId, userId);
         if (v) {
           v.deleted_at = new Date();
-          jogosRetirados.push({ company_id: companyId, owner_id: userId });
+          retirarJogos({ company_id: companyId, owner_id: userId });
         }
       },
     },
@@ -250,6 +275,101 @@ export function criarRepositoriosEmMemoria() {
       },
     },
 
+    jogos: {
+      async listar({ companyId, search, genreId, ownerId, offer, limit, offset }) {
+        const termo = search?.toLowerCase();
+        const filtrados = jogosAtivosDa(companyId)
+          .filter((j) => !termo || j.name.toLowerCase().includes(termo))
+          .filter((j) => !genreId || (generosDoJogo.get(j.id) ?? []).includes(genreId))
+          .filter((j) => !ownerId || j.owner_id === ownerId)
+          .filter((j) => offer !== "rental" || j.rental_price !== null)
+          .filter((j) => offer !== "sale" || j.sale_price !== null)
+          .sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id);
+        return { linhas: filtrados.slice(offset, offset + limit).map(comDono), total: filtrados.length };
+      },
+      async buscar(companyId, id) {
+        const j = jogos.get(id);
+        return j && j.company_id === companyId && !j.deleted_at ? comDono(j) : null;
+      },
+      async generosDe(gameIds) {
+        return gameIds
+          .flatMap((gameId) => (generosDoJogo.get(gameId) ?? []).map((gid) => ({ game_id: gameId, ...generos.get(gid) })))
+          .sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id);
+      },
+      async jaAnuncia(companyId, ownerId, rawgId) {
+        return [...jogos.values()].some(
+          (j) => j.company_id === companyId && j.owner_id === ownerId && j.rawg_id === rawgId
+        );
+      },
+      async rawgIdsAnunciados(companyId, ownerId, rawgIds) {
+        return new Set(
+          [...jogos.values()]
+            .filter((j) => j.company_id === companyId && j.owner_id === ownerId && rawgIds.includes(j.rawg_id))
+            .map((j) => j.rawg_id)
+        );
+      },
+      async inserir({ companyId, ownerId, rawgId, name, releasedAt, coverUrl, rentalPrice, salePrice }) {
+        if (await repositorios.jogos.jaAnuncia(companyId, ownerId, rawgId)) {
+          throw Object.assign(new Error("Duplicate entry for key 'games.uq_games_owner_rawg'"), { code: "ER_DUP_ENTRY" });
+        }
+        const id = proximo.jogo++;
+        jogos.set(id, {
+          id,
+          company_id: companyId,
+          owner_id: ownerId,
+          rawg_id: rawgId,
+          name,
+          released_at: releasedAt,
+          cover_url: coverUrl,
+          // Como o mysql2 devolve DECIMAL: texto com 2 casas.
+          rental_price: comoDecimal(rentalPrice),
+          sale_price: comoDecimal(salePrice),
+          created_at: new Date(),
+          deleted_at: null,
+        });
+        return id;
+      },
+      async definirGeneros(gameId, genreIds) {
+        generosDoJogo.set(gameId, [...genreIds]);
+      },
+      async atualizarPrecos(companyId, id, precos) {
+        const j = await repositorios.jogos.buscar(companyId, id);
+        if (!j) return;
+        const original = jogos.get(id);
+        for (const campo of ["rental_price", "sale_price"]) {
+          if (campo in precos) original[campo] = comoDecimal(precos[campo]);
+        }
+      },
+      async temAluguelEmAberto(companyId, id) {
+        return jogos.get(id)?.company_id === companyId && jogosComAluguelEmAberto.has(id);
+      },
+      async retirar(companyId, id) {
+        const j = jogos.get(id);
+        if (j && j.company_id === companyId && !j.deleted_at) j.deleted_at = new Date();
+      },
+    },
+
+    generos: {
+      async listar() {
+        return [...generos.values()].sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id);
+      },
+      async buscar(id) {
+        return generos.get(id) ?? null;
+      },
+      async idsExistentes(ids) {
+        return ids.filter((id) => generos.has(id));
+      },
+      async garantirPorRawg(lista) {
+        return lista.map(({ rawg_id, name }) => {
+          const existente = [...generos.values()].find((g) => g.rawg_id === rawg_id);
+          if (existente) return existente.id;
+          const id = proximo.genero++;
+          generos.set(id, { id, rawg_id, name });
+          return id;
+        });
+      },
+    },
+
     // Em memória não há o que desfazer: só repassa os mesmos repositórios.
     async emTransacao(fn) {
       return fn(repositorios);
@@ -262,8 +382,12 @@ export function criarRepositoriosEmMemoria() {
     empresas,
     vinculos,
     sessoes,
+    jogos,
+    generos,
+    generosDoJogo,
     jogosRetirados,
     chave,
+    abrirAluguelDoJogo: (gameId) => jogosComAluguelEmAberto.add(gameId),
     suspender: (companyId, userId) => suspensos.add(chave(companyId, userId)),
     abrirAluguel: (companyId, userId) => comAluguelEmAberto.add(chave(companyId, userId)),
     alugarJogoDe: (companyId, userId) => comJogoAlugadoPorOutro.add(chave(companyId, userId)),

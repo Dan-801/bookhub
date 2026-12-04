@@ -7,6 +7,8 @@ import { criarUsuariosRepository } from "./usuarios.repository.js";
 import { criarSessoesRepository } from "./sessoes.repository.js";
 import { criarEmpresasRepository } from "./empresas.repository.js";
 import { criarMembrosRepository } from "./membros.repository.js";
+import { criarJogosRepository } from "./jogos.repository.js";
+import { criarGenerosRepository } from "./generos.repository.js";
 
 function montar(db) {
   return {
@@ -14,6 +16,8 @@ function montar(db) {
     sessoes: criarSessoesRepository(db),
     empresas: criarEmpresasRepository(db),
     membros: criarMembrosRepository(db),
+    jogos: criarJogosRepository(db),
+    generos: criarGenerosRepository(db),
   };
 }
 
