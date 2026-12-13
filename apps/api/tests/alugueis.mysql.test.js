@@ -100,11 +100,16 @@ describe("integração com MySQL: aluguéis e compras", { skip: !temBanco && "se
     carla = await entrar("carla", contas.carla);
     bruno = await entrar("bruno", contas.bruno);
     dani = await entrar("dani", contas.dani);
+    // Só admin anuncia: Carla vira admin, anuncia e volta a ser membro, dona dos jogos.
+    const papel = (role) =>
+      esperar(200, "PATCH", `/members/${contas.carla.id}`, { cookie: ana.cookie, body: { role } });
     const anunciar = async (rawgId, precos) =>
       (await esperar(201, "POST", "/games", { cookie: carla.cookie, body: { rawg_id: rawgId, ...precos } })).corpo;
+    await papel("admin");
     hollow = await anunciar(9767, { rental_price: 9.9, sale_price: 79.9 });
     stardew = await anunciar(654, { rental_price: 7.5 });
     celeste = await anunciar(22121, { sale_price: 59.9 });
+    await papel("member");
   });
 
   after(async () => {

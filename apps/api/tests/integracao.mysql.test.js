@@ -280,13 +280,13 @@ describe("integração com MySQL", { skip: !temBanco && "sem DB_HOST (rode npm r
       assert.equal(await repositorios.empresas.temAluguelEmAberto(CARTUCHO), true);
     });
 
-    it("único admin: Admin STAYVILE (Pixel) e Carla (Cartucho) sim, Dani não", async (t) => {
+    it("único admin: com a Dani admin nas duas empresas (ela anuncia), ninguém é o único", async (t) => {
       if (!ids.admin) return t.skip("banco sem seed");
       const { usuarios, membros } = repositorios;
-      assert.equal(await usuarios.ehUnicoAdminDeAlgumaEmpresa(ids.admin), true);
-      assert.equal(await usuarios.ehUnicoAdminDeAlgumaEmpresa(ids.carla), true);
+      assert.equal(await usuarios.ehUnicoAdminDeAlgumaEmpresa(ids.admin), false);
+      assert.equal(await usuarios.ehUnicoAdminDeAlgumaEmpresa(ids.carla), false);
       assert.equal(await usuarios.ehUnicoAdminDeAlgumaEmpresa(ids.dani), false);
-      assert.equal(await membros.contarAdmins(PIXEL), 1);
+      assert.equal(await membros.contarAdmins(PIXEL), 2);
     });
 
     it("lista de membros da Pixel: 5, em ordem de nome, filtrando por papel", async (t) => {
@@ -295,7 +295,7 @@ describe("integração com MySQL", { skip: !temBanco && "sem DB_HOST (rode npm r
       assert.equal(todos.total, 5);
       assert.deepEqual(todos.linhas.map((m) => m.name), ["Admin STAYVILE", "Bruno", "Carla", "Dani", "Eva"]);
       const admins = await repositorios.membros.listar({ companyId: PIXEL, role: "admin", limit: 20, offset: 0 });
-      assert.deepEqual(admins.linhas.map((m) => m.name), ["Admin STAYVILE"]);
+      assert.deepEqual(admins.linhas.map((m) => m.name), ["Admin STAYVILE", "Dani"]);
     });
   });
 });

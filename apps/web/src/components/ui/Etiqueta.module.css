@@ -1,0 +1,46 @@
+.etiqueta {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+
+.disponivel {
+  color: var(--cor-sucesso);
+  background: var(--cor-sucesso-fundo);
+}
+
+.pendente {
+  color: var(--cor-alerta);
+  background: var(--cor-alerta-fundo);
+}
+
+.alugado {
+  color: var(--cor-primaria-clara);
+  background: rgba(79, 140, 255, 0.16);
+}
+
+.atraso {
+  color: var(--cor-erro);
+  background: var(--cor-erro-fundo);
+}
+
+.comprado {
+  color: var(--cor-brilho);
+  background: rgba(255, 224, 138, 0.14);
+}
+
+.dono {
+  color: #d9c8ff;
+  background: rgba(170, 140, 255, 0.16);
+}
+
+.encerrado,
+.neutro {
+  color: var(--cor-texto-suave);
+  border-color: var(--cor-borda);
+}

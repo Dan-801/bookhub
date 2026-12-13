@@ -23,9 +23,10 @@ Responsável pelos anúncios de jogos (com a ficha vinda do RAWG), pelo aluguel 
 | `GET` `PATCH` `DELETE` | `/companies/:id` | Vê, renomeia ou desativa uma empresa (alterar só o admin dela) |
 | `GET` `POST` | `/members` | Lista ou adiciona membros da empresa ativa (só admin) |
 | `GET` `PATCH` `DELETE` | `/members/:user_id` | Vê um membro, muda o papel dele (admin) ou remove (admin, ou a própria pessoa saindo) |
-| `GET` | `/rawg/games` | Busca jogos no RAWG para anunciar, marcando os que a pessoa já anuncia |
-| `GET` `POST` | `/games` | Lista a vitrine da empresa ativa (filtros por nome, gênero, oferta e dono) ou anuncia um jogo do RAWG |
-| `GET` `PATCH` `DELETE` | `/games/:id` | Vê a ficha, altera os preços ou retira o anúncio (dono ou admin) |
+| `GET` | `/rawg/games` | Busca jogos no RAWG para anunciar, marcando os que a pessoa já anuncia (só admin) |
+| `GET` `POST` | `/games` | Lista a vitrine da empresa ativa (filtros por nome, gênero, oferta e dono) ou anuncia um jogo do RAWG (anunciar: só admin) |
+| `GET` | `/games/ranking` | Top 10 da semana: mais comprados e mais alugados nos últimos 7 dias |
+| `GET` `PATCH` `DELETE` | `/games/:id` | Vê a ficha, altera preços e descrição ou retira o anúncio (dono ou admin) |
 | `PUT` | `/games/:id/genres` | Troca a lista de gêneros do jogo (dono ou admin) |
 | `GET` | `/genres`, `/genres/:id` | Lista ou mostra os gêneros (públicas) |
 | `POST` `GET` | `/loans` | Inscreve-se no aluguel de um jogo, ou lista os aluguéis (os seus e os dos jogos que anuncia; o admin vê todos) |
@@ -34,13 +35,12 @@ Responsável pelos anúncios de jogos (com a ficha vinda do RAWG), pelo aluguel 
 | `POST` | `/loans/:id/return` | Devolve o jogo ou cancela a inscrição (quem alugou ou admin) |
 | `POST` `GET` | `/purchases` | Compra um jogo (encerra o aluguel em aberto dele) ou lista as compras |
 | `GET` | `/purchases/:id` | Mostra uma compra |
-| `GET` | `/`, `/css/*`, `/js/*` | Serve o site ([apps/web/](../web/)) no mesmo endereço da API |
 
 O que cada rota valida e responde está em [docs/api/rotas.md](../../docs/api/rotas.md#usuários). Ainda falta a capa enviada pelo dono (`PUT /games/:id/cover`).
 
 ### Como testar o login
 
-**Pelo site:** com a API no ar, abra `http://127.0.0.1:3000`. Dá para criar uma conta na própria página, ou entrar com as contas do seed depois de dar uma senha a elas:
+**Pelo site:** com a API e o frontend no ar ([apps/web](../web/README.md)), abra `http://localhost:3001`. Dá para criar uma conta na própria página, ou entrar com as contas do seed depois de dar uma senha a elas:
 
 ```bash
 npm run senha-dev                       # todas as contas do seed que ainda estão sem login
@@ -105,11 +105,12 @@ npm start       # sobe a API sem reiniciar sozinha
 npm test        # roda os testes (não precisa de MySQL ligado)
 npm run test:mysql  # roda os testes de integração com o MySQL local (lê o .env)
 npm run senha-dev   # dá uma senha de teste às contas do seed, só no banco local
+npm run descricoes  # busca no RAWG a descrição dos jogos que estão sem (lê o .env)
 ```
 
 O `npm test` é o que roda no CI. O `test:mysql` roda os arquivos `tests/*.mysql.test.js`, que conferem o SQL dos repositórios contra o banco local, com o seed carregado. Eles usam o RAWG falso, sem rede. Criam contas `integ-...@teste.local`, empresas `integ-...`, jogos, aluguéis, pagamentos, compras e um gênero de teste, e apagam tudo no fim. Os dados do seed são só lidos.
 
-Com a API no ar, o site abre em `http://127.0.0.1:3000`, e `http://127.0.0.1:3000/health` mostra se o banco responde. A resposta esperada é:
+Com a API no ar, `http://127.0.0.1:3000/health` mostra se o banco responde. A resposta esperada é:
 
 ```json
 { "status": "ok", "db": "ok" }
@@ -128,6 +129,7 @@ Se aparecer `503` com `DB_UNAVAILABLE`, o banco não está ligado ou o `.env` es
 ## Decisões do login
 
 - **Sessão no banco, cookie de 3h** ([ADR 0004](../../docs/adr/0004-autenticacao-sessao-no-banco.md)). No banco fica só o hash SHA-256 do token. O login apaga as sessões vencidas daquele usuário.
+- **Token também no cabeçalho** ([ADR 0010](../../docs/adr/0010-frontend-nextjs-e-token-bearer.md)). O login devolve o `token` no corpo, e o `exigirLogin` aceita `Authorization: Bearer <token>` (é assim que o servidor do Next chama a API) ou o cookie `stayvile_sessao` (Postman). Com os dois, vale o cabeçalho.
 - **Senha com scrypt, do próprio Node** ([ADR 0007](../../docs/adr/0007-hash-de-senha-com-scrypt.md)), sem dependência nova.
 - **Ordem das respostas de erro:** formato inválido (`400`), depois permissão (`403`), depois existência (`404`). Assim, um membro que tenta ver outro membro recebe `403`, mesmo que ele não exista, e não descobre quais ids existem.
 - **E-mail repetido** é barrado pelo `UNIQUE` do banco, e a API só traduz o erro para `409`. Isso vale mesmo com dois cadastros ao mesmo tempo.
@@ -143,12 +145,15 @@ Se aparecer `503` com `DB_UNAVAILABLE`, o banco não está ligado ou o `.env` es
 
 ## Decisões dos jogos
 
-- **A ficha vem do RAWG, o anúncio vem de quem chama.** O `POST /games` recebe só o `rawg_id` e os preços. Nome, data, capa e gêneros são buscados pelo backend, com a chave que fica só no servidor ([src/clients/rawg.client.js](src/clients/rawg.client.js)).
+- **Só admin anuncia** ([ADR 0011](../../docs/adr/0011-so-admin-anuncia.md)): `exigirAdmin` no `POST /games` e no `GET /rawg/games`. Alterar e retirar continuam "dono ou admin", então quem anunciou como admin e virou membro ainda cuida dos anúncios.
+- **A ficha vem do RAWG, o anúncio vem de quem chama.** O `POST /games` recebe o `rawg_id`, os preços e, se quiser, a descrição em português. Sem ela, vale a do RAWG (`description_raw`, em inglês, cortada em 5.000 caracteres). O `PATCH` troca preços e/ou descrição. Nome, data, capa e gêneros são buscados pelo backend, com a chave que fica só no servidor ([src/clients/rawg.client.js](src/clients/rawg.client.js)).
 - **Falha do RAWG vira `502 RAWG_UNAVAILABLE`.** Isso vale para sem chave, sem resposta em 8 s, erro do RAWG e resposta que não é JSON. O motivo vai para o log, sem a chave. O anúncio não grava nada pela metade: a ficha é buscada antes da transação.
 - **Gêneros:** os do seed mantêm o nome em português. Um gênero novo do RAWG é criado na hora, com o nome em inglês (`INSERT ... ON DUPLICATE KEY UPDATE`).
 - **Preços vão como número na resposta.** O mysql2 devolve `DECIMAL` como texto (`"9.90"`), e o model converte. No body, preço em texto (`"9.90"`) é recusado.
 - **Regras de preço no `PATCH`** contam o preço que não foi enviado. O `CHECK` do banco é a segunda trava.
 - **Quem sai da empresa tem os anúncios dela retirados**, e eles somem da vitrine.
+- **Top 10 da semana** (`GET /games/ranking`): o SQL agrupa compras e inscrições dos últimos 7 dias (relógio do banco) por anúncio ativo, até 10 por lista.
+- **Deadlock vira nova tentativa.** Dois anúncios ao mesmo tempo gravando os mesmos gêneros podiam travar um ao outro (`ER_LOCK_DEADLOCK`) e dar `500`. Os gêneros são gravados em ordem de `rawg_id`, e o `emTransacao` repete a transação inteira até 3 vezes nesse erro.
 
 ## Decisões dos aluguéis e das compras
 
@@ -160,9 +165,9 @@ Se aparecer `503` com `DB_UNAVAILABLE`, o banco não está ligado ou o `.env` es
 - **A compra que vem do aluguel** encerra o aluguel e grava o `loan_id` na mesma transação. Se a compra falhar, o aluguel continua aberto.
 - **Quem alugou não marca o próprio pagamento**, nem sendo admin. O dono do jogo não devolve no lugar de quem alugou.
 
-## Decisões do site
+## Decisões da integração com o frontend
 
-- **A API serve o site** (pasta `apps/web`), no mesmo endereço. Assim o cookie de sessão (`HttpOnly`, `SameSite=Lax`) vai junto em toda chamada da página, sem CORS e sem guardar token no JavaScript. No deploy, a imagem precisa levar as duas pastas, `apps/api` e `apps/web`.
-- **Só a página e as pastas `css/` e `js/` ficam públicas.** README, testes e `package.json` do site não são servidos. As rotas do site vêm depois das rotas da API, então um arquivo nunca toma o lugar de uma rota. Sem a pasta do site, essas rotas só respondem `404`.
-- **Cabeçalhos de segurança em todas as respostas** ([src/middlewares/seguranca.js](src/middlewares/seguranca.js)): `Content-Security-Policy` só deixa a página carregar script, estilo e chamadas do próprio endereço, e imagens do próprio endereço e de `media.rawg.io` (as capas). Junto vão `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` e `Referrer-Policy: same-origin`.
+- **O site é o frontend em Next.js** ([apps/web](../web/README.md), porta 3001), e a API só devolve JSON ([ADR 0010](../../docs/adr/0010-frontend-nextjs-e-token-bearer.md)). Até 13/12/2026 a API servia um site em HTML/JS puro no mesmo endereço.
+- **CORS antes das rotas** ([src/app.js](src/app.js)): `cors({ origin: CORS_ORIGINS })`, com as origens do `.env` (padrão `http://localhost:3001`), sem liberar qualquer site. O pacote responde sozinho o `OPTIONS` (preflight) dos pedidos com JSON ou `Authorization`. Origem com barra no fim ou sem protocolo faz a API recusar subir, com a mensagem do erro.
+- **Cabeçalhos de segurança em todas as respostas** ([src/middlewares/seguranca.js](src/middlewares/seguranca.js)): `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` (uma resposta da API aberta no navegador não carrega nada), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` e `Referrer-Policy: no-referrer`.
 - **Senha para as contas do seed:** o `npm run senha-dev` existe só para testar pelo site com os dados de exemplo. O seed continua sem senha nenhuma no repositório.

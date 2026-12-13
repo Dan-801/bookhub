@@ -43,9 +43,13 @@ Valem para todas as rotas, salvo quando a rota disser outra coisa.
 
 O login usa **sessão guardada no banco** ([ADR 0004](../adr/0004-autenticacao-sessao-no-banco.md)):
 
-- No `POST /auth/login`, o backend gera um token aleatório e o devolve no cookie `stayvile_sessao`, com `HttpOnly`, `Secure` e `SameSite=Lax`. O JavaScript da página não consegue ler esse cookie, o que dificulta o roubo da sessão por script. No banco (`sessions`) fica só o hash SHA-256 do token.
+- No `POST /auth/login`, o backend gera um token aleatório e o devolve no cookie `stayvile_sessao`, com `HttpOnly`, `Secure` e `SameSite=Lax`, e também no campo `token` do corpo. No banco (`sessions`) fica só o hash SHA-256 do token.
+- **O token vai de volta de um destes jeitos** ([ADR 0010](../adr/0010-frontend-nextjs-e-token-bearer.md)):
+  - `Authorization: Bearer <token>`: é como o servidor do Next (o frontend, `apps/web`) chama a API. O token fica num cookie `HttpOnly` do próprio Next, que o JavaScript do navegador não lê.
+  - cookie `stayvile_sessao`: para clientes que guardam o cookie, como o Postman.
+  - Com os dois, vale o `Authorization`.
 - **A sessão vale 3 horas a partir do login**, sem renovar com o uso. Depois disso o usuário precisa entrar de novo.
-- A cada requisição, o backend procura a sessão do cookie. Sessão inexistente, expirada ou encerrada conta como sem login válido.
+- A cada requisição, o backend procura a sessão do token. Sessão inexistente, expirada ou encerrada conta como sem login válido.
 - No `POST /auth/logout`, a sessão é apagada no banco e o cookie é limpo.
 - **A sessão guarda a empresa ativa** (`sessions.company_id`). Ela é escolhida no login ou trocada depois com `PUT /auth/company`. Uma sessão pode estar sem empresa ativa: logo depois do cadastro, ou quando a pessoa participa de várias empresas e ainda não escolheu.
 
@@ -60,6 +64,10 @@ Cada rota indica quem pode chamá-la:
 | Admin | Só quem tem `role = admin` **na empresa ativa** (`company_users.role`). Ser admin de uma empresa não dá poder nenhum nas outras |
 
 Em todas as rotas: **sem login válido → `401`; rota de membro sem empresa ativa → `403` (`NO_ACTIVE_COMPANY`); logado, mas sem permissão → `403`.**
+
+### CORS
+
+A API libera no CORS só as origens listadas em `CORS_ORIGINS` no `.env` (padrão `http://localhost:3001`, o frontend). O `cors` é registrado antes das rotas e responde sozinho o `OPTIONS` (preflight) dos pedidos com JSON ou `Authorization`. O frontend chama a API pelo servidor do Next, onde não há CORS; a regra vale para quando uma página chamar a API direto do navegador.
 
 ### Status codes usados
 
@@ -149,11 +157,12 @@ Os demais entram com as rotas que os usam.
 | `GET` | `/members/:user_id` | Ver um membro. Implementada | Dono ou admin |
 | `PATCH` | `/members/:user_id` | Mudar o papel de um membro. Implementada | Admin |
 | `DELETE` | `/members/:user_id` | Remover um membro, ou sair da empresa. Implementada | Dono ou admin |
-| `GET` | `/rawg/games` | Buscar jogos no RAWG. Implementada | Membro |
+| `GET` | `/rawg/games` | Buscar jogos no RAWG para anunciar. Implementada | Admin |
 | `GET` | `/games` | Listar jogos anunciados na empresa. Implementada | Membro |
+| `GET` | `/games/ranking` | Top 10 da semana: mais comprados e mais alugados. Implementada | Membro |
 | `GET` | `/games/:id` | Ver a ficha de um jogo. Implementada | Membro |
-| `POST` | `/games` | Anunciar jogo a partir do RAWG. Implementada | Membro |
-| `PATCH` | `/games/:id` | Alterar preços de aluguel e venda. Implementada | Dono ou admin |
+| `POST` | `/games` | Anunciar jogo a partir do RAWG. Implementada | Admin |
+| `PATCH` | `/games/:id` | Alterar preços e descrição. Implementada | Dono ou admin |
 | `PUT` | `/games/:id/genres` | Definir os gêneros de um jogo. Implementada | Dono ou admin |
 | `PUT` | `/games/:id/cover` | Enviar a capa do jogo (PR separado) | Dono ou admin |
 | `DELETE` | `/games/:id` | Retirar o anúncio. Implementada | Dono ou admin |
@@ -479,9 +488,9 @@ Formato do membro:
 
 ## Obras (jogos)
 
-Qualquer membro pode anunciar jogos **na empresa ativa**. O dono do anúncio é sempre o usuário logado que fez o cadastro (`owner_id`), e só ele ou um admin da empresa pode alterar ou retirar o anúncio. Cada empresa tem a sua vitrine: os jogos de uma empresa não aparecem nas outras.
+**Só um admin da empresa ativa anuncia jogos** (decisão de 13/12/2026; antes, qualquer membro anunciava). O dono do anúncio é sempre o usuário logado que fez o cadastro (`owner_id`), e só ele ou um admin da empresa pode alterar ou retirar o anúncio. Quem anunciou como admin e depois virou membro continua dono dos anúncios que fez. Cada empresa tem a sua vitrine: os jogos de uma empresa não aparecem nas outras.
 
-Os dados de catálogo do jogo (`name`, `released_at`, `cover_url` e gêneros) vêm do RAWG, buscados pelo backend. O body só traz o que é do anúncio: os preços de aluguel e de venda. Isso evita ficha com nome digitado errado e mantém a chave do RAWG fora do frontend. A única exceção é a capa: o dono pode enviar a própria, que substitui a do RAWG ([`PUT /games/:id/cover`](#put-gamesidcover)).
+Os dados de catálogo do jogo (`name`, `released_at`, `cover_url` e gêneros) vêm do RAWG, buscados pelo backend. O body só traz o que é do anúncio: os preços de aluguel e de venda e, se quiser, a descrição em português. Sem descrição, vale a do RAWG (`description_raw`, que vem em inglês). Isso evita ficha com nome digitado errado e mantém a chave do RAWG fora do frontend. A única exceção é a capa: o dono pode enviar a própria, que substitui a do RAWG ([`PUT /games/:id/cover`](#put-gamesidcover)).
 
 Formato do **jogo**, usado em todas as rotas de `/games`:
 
@@ -492,6 +501,7 @@ Formato do **jogo**, usado em todas as rotas de `/games`:
   "name": "Hollow Knight",
   "released_at": "2017-02-23",
   "cover_url": "https://media.rawg.io/media/games/4cf/...jpg",
+  "description": "Explore Hallownest, um reino de insetos em ruínas...",
   "rental_price": 9.9,
   "sale_price": 79.9,
   "owner": { "id": 2, "name": "Dani" },
@@ -500,7 +510,7 @@ Formato do **jogo**, usado em todas as rotas de `/games`:
 }
 ```
 
-`released_at` e `cover_url` podem vir `null` quando o RAWG não tem o dado. Os preços vão como número, ou `null` quando a modalidade não é oferecida.
+`released_at`, `cover_url` e `description` podem vir `null` quando o RAWG não tem o dado (a descrição também, quando o dono a apaga). A descrição tem até 5.000 caracteres, em texto puro com quebras de linha (`\n`). Os preços vão como número, ou `null` quando a modalidade não é oferecida.
 
 **Regras de preço**, que valem no cadastro e na alteração:
 
@@ -512,8 +522,8 @@ Formato do **jogo**, usado em todas as rotas de `/games`:
 
 ### `GET /rawg/games`
 
-- **Objetivo:** buscar jogos no RAWG pelo nome, para o usuário escolher qual anunciar. O backend repassa a busca ao RAWG com a chave guardada no servidor.
-- **Acesso:** membro.
+- **Objetivo:** buscar jogos no RAWG pelo nome, para o admin escolher qual anunciar. O backend repassa a busca ao RAWG com a chave guardada no servidor.
+- **Acesso:** admin (só admin anuncia).
 - **Query:** `search` (obrigatório), `page` (padrão `1`). O RAWG devolve 20 jogos por página.
 - **Validações:** `search` obrigatório, com 2 a 100 caracteres. `page` inteiro maior que 0. Outro parâmetro retorna `400`.
 - **Resposta:** `{ "data": [...], "page": 1, "total": 16730 }`, em que `total` é quantos jogos o RAWG achou. Para cada jogo, `rawg_id`, `name`, `released_at`, `cover_url` e `already_listed` (se o usuário logado já anuncia esse jogo na empresa ativa, inclusive anúncio retirado: nos dois casos ele não pode anunciar de novo). Página depois da última volta lista vazia.
@@ -523,7 +533,7 @@ Formato do **jogo**, usado em todas as rotas de `/games`:
 | `200` | Retorna os resultados do RAWG (pode ser lista vazia) |
 | `400` | `search` faltando, curto ou longo demais, ou `page` inválida |
 | `401` | Não há login válido |
-| `403` | Sem empresa ativa (`NO_ACTIVE_COMPANY`) |
+| `403` | Sem empresa ativa (`NO_ACTIVE_COMPANY`), ou membro que não é admin. O RAWG nem é chamado |
 | `502` | O RAWG não respondeu ou respondeu com erro (`RAWG_UNAVAILABLE`) |
 
 ### `GET /games`
@@ -546,6 +556,39 @@ Formato do **jogo**, usado em todas as rotas de `/games`:
 | `401` | Não há login válido |
 | `403` | Sem empresa ativa (`NO_ACTIVE_COMPANY`) |
 
+### `GET /games/ranking`
+
+- **Objetivo:** o Top 10 da semana da empresa ativa, para o destaque da vitrine.
+- **Acesso:** membro.
+- **Query:** nenhuma. A semana é sempre os **últimos 7 dias**, contados pelo relógio do banco.
+- **Regras:**
+  - Conta **por anúncio** (o mesmo jogo anunciado por dois donos aparece separado).
+  - `most_purchased`: compras (`purchases.purchased_at`) nos últimos 7 dias.
+  - `most_rented`: inscrições de aluguel (`loans.loaned_at`) nos últimos 7 dias, pagas ou não.
+  - Anúncio retirado não aparece. Até 10 por lista, do maior total para o menor; empate em ordem de nome.
+- **Resposta:**
+
+  ```json
+  {
+    "days": 7,
+    "most_purchased": [
+      {
+        "position": 1,
+        "total": 3,
+        "game": { "id": 3, "name": "Celeste", "cover_url": "https://...", "rental_price": null, "sale_price": 59.9, "owner": { "id": 2, "name": "Dani" } }
+      }
+    ],
+    "most_rented": []
+  }
+  ```
+
+| Status | Quando |
+|---|---|
+| `200` | Retorna as duas listas (podem vir vazias) |
+| `400` | Veio algum parâmetro na query |
+| `401` | Não há login válido |
+| `403` | Sem empresa ativa (`NO_ACTIVE_COMPANY`) |
+
 ### `GET /games/:id`
 
 - **Objetivo:** ver a ficha completa de um jogo da empresa ativa.
@@ -564,16 +607,17 @@ Formato do **jogo**, usado em todas as rotas de `/games`:
 ### `POST /games`
 
 - **Objetivo:** anunciar um jogo a partir do RAWG.
-- **Acesso:** membro. O dono do anúncio é o usuário logado, e o jogo fica na empresa ativa.
+- **Acesso:** admin da empresa ativa. O dono do anúncio é o usuário logado, e o jogo fica na empresa ativa.
 - **Body:**
 
   ```json
-  { "rawg_id": 9767, "rental_price": 9.90, "sale_price": 79.90 }
+  { "rawg_id": 9767, "rental_price": 9.90, "sale_price": 79.90, "description": "Explore Hallownest..." }
   ```
 
 - **Validações:**
   - `rawg_id`: obrigatório, inteiro maior que 0, e precisa existir no RAWG.
   - `rental_price` e `sale_price`: seguem as [regras de preço](#obras-jogos). Quem não oferece uma modalidade envia `null` ou não envia o campo.
+  - `description` (opcional): texto de até 5.000 caracteres, sem os espaços das pontas. Sem ela, vazia ou `null`, o anúncio usa a descrição do RAWG.
   - `owner_id` não é aceito: o dono é sempre quem está logado.
   - `name`, `released_at`, `cover_url` e gêneros não são aceitos: vêm do RAWG. A capa própria vai pela rota `PUT /games/:id/cover`.
   - O usuário não pode já anunciar esse `rawg_id` na empresa ativa, nem em anúncio retirado. Outro usuário, ou o mesmo usuário em outra empresa, pode anunciar o mesmo jogo.
@@ -588,17 +632,17 @@ Formato do **jogo**, usado em todas as rotas de `/games`:
 | `201` | Jogo anunciado. Retorna o jogo, com os gêneros |
 | `400` | Campo obrigatório faltando, preço inválido, nenhum preço, venda menor ou igual ao aluguel, ou campo não aceito |
 | `401` | Não há login válido |
-| `403` | Sem empresa ativa (`NO_ACTIVE_COMPANY`) |
+| `403` | Sem empresa ativa (`NO_ACTIVE_COMPANY`), ou membro que não é admin. Nada é gravado e o RAWG nem é chamado |
 | `404` | `rawg_id` não existe no RAWG |
 | `409` | O usuário já anuncia esse jogo na empresa ativa (`GAME_ALREADY_LISTED`) |
 | `502` | O RAWG não respondeu ou respondeu com erro (`RAWG_UNAVAILABLE`). Nada é gravado |
 
 ### `PATCH /games/:id`
 
-- **Objetivo:** alterar os preços de aluguel e de venda. Enviar `null` deixa de oferecer aquela modalidade.
+- **Objetivo:** alterar os preços de aluguel e de venda e a descrição. Enviar `null` num preço deixa de oferecer aquela modalidade; na descrição, deixa o anúncio sem descrição.
 - **Acesso:** dono do jogo ou admin.
 - **Parâmetro:** `id` do jogo.
-- **Body (opcionais, pelo menos um):** `rental_price`, `sale_price`.
+- **Body (opcionais, pelo menos um):** `rental_price`, `sale_price`, `description` (texto de até 5.000 caracteres, ou `null`).
 - **Validações:**
   - O resultado final precisa seguir as [regras de preço](#obras-jogos), contando o preço que não foi enviado e continua como estava: pelo menos um preço preenchido e venda maior que aluguel.
   - Campos de catálogo, `rawg_id` e `owner_id` não são aceitos.

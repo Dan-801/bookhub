@@ -1,0 +1,80 @@
+.pagina {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+  padding: 32px 16px;
+}
+
+.cartao {
+  width: 100%;
+  max-width: 480px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 24px;
+  box-shadow: var(--sombra);
+}
+
+.cartao h1 {
+  font-size: 1.5rem;
+}
+
+.cartao > p {
+  margin: -8px 0 0;
+}
+
+.lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.empresa {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--raio-pequeno);
+  border: 1px solid var(--cor-borda-forte);
+  background: rgba(3, 10, 30, 0.5);
+  color: var(--cor-texto);
+  text-align: left;
+  cursor: pointer;
+}
+
+.empresa:hover:not(:disabled),
+.empresa[aria-current] {
+  border-color: var(--cor-primaria-clara);
+  background: rgba(79, 140, 255, 0.16);
+}
+
+.empresa span {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.empresa small {
+  color: var(--cor-texto-suave);
+}
+
+.criar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--cor-borda);
+}
+
+.rodape {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}

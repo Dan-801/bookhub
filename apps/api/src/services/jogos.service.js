@@ -5,7 +5,11 @@
 // 404, como se não existisse (ADR 0009).
 
 import { naoEncontrado, semPermissao, conflito } from "../errors/app-error.js";
-import { formatarJogo, aplicarPrecos } from "../models/jogo.model.js";
+import { formatarJogo, formatarItemRanking, aplicarPrecos } from "../models/jogo.model.js";
+
+// Top 10 da semana: os últimos 7 dias, contados pelo relógio do banco.
+export const DIAS_DO_RANKING = 7;
+export const TAMANHO_DO_RANKING = 10;
 
 export function criarJogosService({ repositorios, rawg }) {
   const { jogos, generos } = repositorios;
@@ -75,8 +79,9 @@ export function criarJogosService({ repositorios, rawg }) {
       return ficha(empresa, id);
     },
 
-    // POST /games. A ficha e os gêneros vêm do RAWG; o dono é quem está logado.
-    async anunciar(ator, empresa, { rawgId, rental_price, sale_price }) {
+    // POST /games (só admin, conferido na rota). A ficha, a descrição e os gêneros vêm
+    // do RAWG; o dono é quem está logado.
+    async anunciar(ator, empresa, { rawgId, rental_price, sale_price, description }) {
       // Confere antes de chamar o RAWG: não gasta uma chamada à toa.
       if (await jogos.jaAnuncia(empresa.id, ator.id, rawgId)) {
         throw jaAnunciado();
@@ -97,6 +102,8 @@ export function criarJogosService({ repositorios, rawg }) {
             name: dados.name,
             releasedAt: dados.released_at,
             coverUrl: dados.cover_url,
+            // O texto do admin, em português; sem ele, o do RAWG (em inglês).
+            description: description ?? dados.description,
             rentalPrice: rental_price,
             salePrice: sale_price,
           });
@@ -113,13 +120,32 @@ export function criarJogosService({ repositorios, rawg }) {
       return ficha(empresa, id);
     },
 
-    // PATCH /games/:id
-    async alterarPrecos(ator, empresa, id, alteracao) {
+    // PATCH /games/:id: preços e/ou descrição.
+    async alterarAnuncio(ator, empresa, id, alteracao) {
       const jogo = await buscarJogo(empresa, id);
       exigirDonoOuAdmin(ator, empresa, jogo);
-      const finais = aplicarPrecos(jogo, alteracao);
-      await jogos.atualizarPrecos(empresa.id, id, finais);
+      const { description, ...precos } = alteracao;
+      const campos = {};
+      if (Object.keys(precos).length > 0) {
+        Object.assign(campos, aplicarPrecos(jogo, precos));
+      }
+      if ("description" in alteracao) {
+        campos.description = description;
+      }
+      await jogos.atualizar(empresa.id, id, campos);
       return ficha(empresa, id);
+    },
+
+    // GET /games/ranking: Top 10 da semana na empresa ativa, por anúncio.
+    // Anúncio retirado não aparece. Empate: ordem de nome.
+    async ranking(empresa) {
+      const filtro = { companyId: empresa.id, dias: DIAS_DO_RANKING, limite: TAMANHO_DO_RANKING };
+      const [comprados, alugados] = await Promise.all([jogos.maisComprados(filtro), jogos.maisAlugados(filtro)]);
+      return {
+        days: DIAS_DO_RANKING,
+        most_purchased: comprados.map((linha, i) => formatarItemRanking(linha, i + 1)),
+        most_rented: alugados.map((linha, i) => formatarItemRanking(linha, i + 1)),
+      };
     },
 
     // PUT /games/:id/genres. A lista enviada substitui a anterior.

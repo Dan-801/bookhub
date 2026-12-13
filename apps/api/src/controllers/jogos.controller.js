@@ -4,7 +4,8 @@ import {
   validarBuscaRawg,
   validarFiltrosLista,
   validarAnuncio,
-  validarAlteracaoPrecos,
+  validarAlteracaoAnuncio,
+  validarRanking,
   validarGeneros,
 } from "../models/jogo.model.js";
 import { exigirId } from "../models/validacao.js";
@@ -27,10 +28,15 @@ export function criarJogosController({ jogosService }) {
       res.status(201).json(await jogosService.anunciar(req.usuario, req.empresa, validarAnuncio(req.body)));
     },
 
-    async alterarPrecos(req, res) {
+    async alterarAnuncio(req, res) {
       const id = exigirId(req.params.id);
-      const alteracao = validarAlteracaoPrecos(req.body);
-      res.json(await jogosService.alterarPrecos(req.usuario, req.empresa, id, alteracao));
+      const alteracao = validarAlteracaoAnuncio(req.body);
+      res.json(await jogosService.alterarAnuncio(req.usuario, req.empresa, id, alteracao));
+    },
+
+    async ranking(req, res) {
+      validarRanking(req.query);
+      res.json(await jogosService.ranking(req.empresa));
     },
 
     async definirGeneros(req, res) {

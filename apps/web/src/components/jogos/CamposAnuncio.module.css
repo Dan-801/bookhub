@@ -1,0 +1,50 @@
+.campos {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.modalidades {
+  margin: 0;
+  padding: 0;
+  border: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+}
+
+.modalidades legend {
+  margin-bottom: 8px;
+  font-weight: 700;
+}
+
+.modalidade {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--raio-pequeno);
+  border: 1px solid var(--cor-borda);
+  background: rgba(3, 10, 30, 0.35);
+}
+
+.marcar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.marcar input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--cor-primaria);
+}
+
+.contador {
+  margin: -8px 0 0;
+  text-align: right;
+  font-size: 0.75rem;
+  color: var(--cor-texto-suave);
+}

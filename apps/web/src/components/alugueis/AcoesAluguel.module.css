@@ -1,0 +1,13 @@
+.acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.meses {
+  margin: 4px 0 0;
+  padding: 10px 10px 10px 32px;
+  border-radius: var(--raio-pequeno);
+  background: rgba(3, 10, 30, 0.45);
+  font-size: 0.88rem;
+}

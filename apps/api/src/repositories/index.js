@@ -25,24 +25,43 @@ function montar(db) {
   };
 }
 
+const TENTATIVAS_NO_DEADLOCK = 3;
+
+async function umaTransacao(pool, fn) {
+  const conexao = await pool.getConnection();
+  try {
+    await conexao.beginTransaction();
+    const resultado = await fn(montar(conexao));
+    await conexao.commit();
+    return resultado;
+  } catch (erro) {
+    await conexao.rollback();
+    throw erro;
+  } finally {
+    conexao.release();
+  }
+}
+
 export function criarRepositorios(pool) {
   return {
     ...montar(pool),
 
     // Roda fn numa transação: ou tudo é gravado, ou nada. fn recebe os mesmos
     // repositórios, presos à conexão da transação.
+    //
+    // Deadlock (ER_LOCK_DEADLOCK): duas transações esperando uma pela outra, por
+    // exemplo dois anúncios ao mesmo tempo gravando os mesmos gêneros. O MySQL
+    // desfaz uma delas, e a recomendação dele é rodar de novo. Como o rollback não
+    // deixa nada gravado, repetir fn é seguro. Até 3 tentativas.
     async emTransacao(fn) {
-      const conexao = await pool.getConnection();
-      try {
-        await conexao.beginTransaction();
-        const resultado = await fn(montar(conexao));
-        await conexao.commit();
-        return resultado;
-      } catch (erro) {
-        await conexao.rollback();
-        throw erro;
-      } finally {
-        conexao.release();
+      for (let tentativa = 1; ; tentativa++) {
+        try {
+          return await umaTransacao(pool, fn);
+        } catch (erro) {
+          if (erro?.code !== "ER_LOCK_DEADLOCK" || tentativa >= TENTATIVAS_NO_DEADLOCK) {
+            throw erro;
+          }
+        }
       }
     },
   };

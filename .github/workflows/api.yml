@@ -1,5 +1,5 @@
 # Roda os testes da API a cada PR e a cada merge na main que mexa em apps/api.
-# Também roda quando o site (apps/web) muda, porque a API serve os arquivos dele.
+# O site é um app separado (apps/web), com o seu próprio workflow (web.yml).
 # Os testes usam um banco de mentira, então não precisam de MySQL.
 name: API
 
@@ -7,13 +7,11 @@ on:
   pull_request:
     paths:
       - "apps/api/**"
-      - "apps/web/**"
       - ".github/workflows/api.yml"
   push:
     branches: [main]
     paths:
       - "apps/api/**"
-      - "apps/web/**"
       - ".github/workflows/api.yml"
 
 permissions:

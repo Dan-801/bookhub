@@ -1,0 +1,77 @@
+.botao {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: var(--raio-pequeno);
+  border: 1px solid transparent;
+  font-weight: 600;
+  font-size: 0.9rem;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s, transform 0.1s;
+}
+
+.botao:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.botao:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.botao[aria-busy="true"] {
+  cursor: progress;
+}
+
+.primario {
+  background: linear-gradient(135deg, var(--cor-primaria), var(--cor-primaria-escura));
+  color: #fff;
+  box-shadow: 0 0 14px rgba(79, 140, 255, 0.35);
+}
+
+.primario:hover:not(:disabled) {
+  box-shadow: 0 0 18px rgba(79, 140, 255, 0.6);
+}
+
+.secundario {
+  background: var(--cor-superficie-alta);
+  border-color: var(--cor-borda-forte);
+  color: var(--cor-texto);
+}
+
+.secundario:hover:not(:disabled) {
+  border-color: var(--cor-primaria-clara);
+}
+
+.perigo {
+  background: transparent;
+  border-color: rgba(255, 138, 138, 0.45);
+  color: var(--cor-erro);
+}
+
+.perigo:hover:not(:disabled) {
+  background: var(--cor-erro-fundo);
+}
+
+.compra {
+  background: linear-gradient(135deg, #ffd66b, #f0a92e);
+  color: #241500;
+}
+
+.compra:hover:not(:disabled) {
+  box-shadow: 0 0 16px rgba(255, 214, 107, 0.5);
+}
+
+.fantasma {
+  background: transparent;
+  color: var(--cor-texto-suave);
+}
+
+.fantasma:hover:not(:disabled) {
+  color: var(--cor-texto);
+  background: rgba(255, 255, 255, 0.06);
+}

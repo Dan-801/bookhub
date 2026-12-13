@@ -18,6 +18,7 @@ const OFERTAS = ["rental", "sale"];
 
 // Campos que vêm do RAWG ou da sessão: quem chama não escolhe.
 const CAMPOS_DO_RAWG = ["name", "released_at", "cover_url", "genres", "genre_ids"];
+export const DESCRICAO_MAX = 5000; // a mesma do cliente do RAWG
 
 // GET /rawg/games
 export function validarBuscaRawg(query) {
@@ -65,10 +66,17 @@ export function validarFiltrosLista(query) {
   return { search, genreId, ownerId, offer, ...paginacao };
 }
 
-// POST /games: { rawg_id, rental_price?, sale_price? }. Preço que não vem = não oferecido.
+// GET /games/ranking: sem filtros (a semana é sempre os últimos 7 dias).
+export function validarRanking(query) {
+  lancarSeHouver(camposNaoAceitos(query, []));
+}
+
+// POST /games: { rawg_id, rental_price?, sale_price?, description? }. Preço que não vem = não oferecido.
+// description: o texto do anúncio (em português, escrito pelo admin). Sem ela (ou vazia),
+// vale a descrição do RAWG, que vem em inglês.
 export function validarAnuncio(body) {
   exigirObjeto(body);
-  const problemas = camposNaoAceitos(body, ["rawg_id", "rental_price", "sale_price"]).map(explicarCampo);
+  const problemas = camposNaoAceitos(body, ["rawg_id", "rental_price", "sale_price", "description"]).map(explicarCampo);
 
   let rawgId;
   if (!Number.isInteger(body.rawg_id) || body.rawg_id < 1 || body.rawg_id > RAWG_ID_MAXIMO) {
@@ -80,27 +88,32 @@ export function validarAnuncio(body) {
     rental_price: lerPreco(body.rental_price ?? null, "rental_price", problemas),
     sale_price: lerPreco(body.sale_price ?? null, "sale_price", problemas),
   };
+  const description = lerDescricao(body.description ?? null, problemas);
   if (problemas.length === 0) {
     conferirRegrasDePreco(precos, problemas);
   }
 
   lancarSeHouver(problemas);
-  return { rawgId, ...precos };
+  return { rawgId, ...precos, description };
 }
 
-// PATCH /games/:id: { rental_price?, sale_price? }, pelo menos um. Devolve só os enviados.
+// PATCH /games/:id: { rental_price?, sale_price?, description? }, pelo menos um. Devolve só os enviados.
 // As regras entre os dois preços dependem do que já está gravado: ver aplicarPrecos.
-export function validarAlteracaoPrecos(body) {
+// description null (ou vazia) deixa o anúncio sem descrição.
+export function validarAlteracaoAnuncio(body) {
   exigirObjeto(body);
-  const problemas = camposNaoAceitos(body, ["rental_price", "sale_price"]).map(explicarCampo);
+  const problemas = camposNaoAceitos(body, ["rental_price", "sale_price", "description"]).map(explicarCampo);
   const alteracao = {};
   for (const campo of ["rental_price", "sale_price"]) {
     if (campo in body) {
       alteracao[campo] = lerPreco(body[campo], campo, problemas);
     }
   }
+  if ("description" in body) {
+    alteracao.description = lerDescricao(body.description, problemas);
+  }
   if (Object.keys(alteracao).length === 0 && problemas.length === 0) {
-    problemas.push({ field: "body", message: "Envie pelo menos um campo: rental_price ou sale_price." });
+    problemas.push({ field: "body", message: "Envie pelo menos um campo: rental_price, sale_price ou description." });
   }
   lancarSeHouver(problemas);
   return alteracao;
@@ -136,6 +149,22 @@ export function validarGeneros(body) {
   return ids;
 }
 
+// Um item do Top 10 da semana: o anúncio e quantas vezes foi comprado (ou alugado).
+export function formatarItemRanking(linha, posicao) {
+  return {
+    position: posicao,
+    total: Number(linha.total),
+    game: {
+      id: linha.id,
+      name: linha.name,
+      cover_url: linha.cover_url,
+      rental_price: precoOuNulo(linha.rental_price),
+      sale_price: precoOuNulo(linha.sale_price),
+      owner: { id: linha.owner_id, name: linha.owner_name },
+    },
+  };
+}
+
 // O que sai nas respostas. generos: [{ id, name }].
 export function formatarJogo(linha, generos = []) {
   return {
@@ -144,6 +173,7 @@ export function formatarJogo(linha, generos = []) {
     name: linha.name,
     released_at: formatarData(linha.released_at),
     cover_url: linha.cover_url,
+    description: linha.description ?? null,
     rental_price: precoOuNulo(linha.rental_price),
     sale_price: precoOuNulo(linha.sale_price),
     owner: { id: linha.owner_id, name: linha.owner_name },
@@ -163,6 +193,23 @@ function formatarData(valor) {
     return valor.toISOString().slice(0, 10);
   }
   return valor ?? null;
+}
+
+// Texto da descrição: sem espaços nas pontas; vazio vira null.
+function lerDescricao(valor, problemas) {
+  if (valor === null) {
+    return null;
+  }
+  if (typeof valor !== "string") {
+    problemas.push({ field: "description", message: "Precisa ser um texto, ou null para ficar sem descrição." });
+    return undefined;
+  }
+  const limpo = valor.trim();
+  if (limpo.length > DESCRICAO_MAX) {
+    problemas.push({ field: "description", message: `No máximo ${DESCRICAO_MAX} caracteres.` });
+    return undefined;
+  }
+  return limpo === "" ? null : limpo;
 }
 
 function lerPreco(valor, campo, problemas) {

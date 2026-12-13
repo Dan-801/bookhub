@@ -34,6 +34,7 @@ describe("exigências comuns", () => {
 describe("GET /rawg/games", () => {
   it("200: repassa a busca e marca already_listed para o que o usuário já anuncia nesta empresa", async () => {
     const { ana, bruno } = await api.empresaComAdminEMembro();
+    await api.mudarPapel(ana.cookie, bruno.usuario.id, "admin"); // só admin busca para anunciar
     await api.anunciar(ana.cookie, 9767);
 
     const daAna = await api.esperar(200, "GET", "/rawg/games?search=ll", { cookie: ana.cookie });
@@ -46,6 +47,14 @@ describe("GET /rawg/games", () => {
     // O anúncio é da Ana: para o Bruno, o mesmo jogo continua livre.
     const doBruno = await api.esperar(200, "GET", "/rawg/games?search=hollow", { cookie: bruno.cookie });
     assert.equal(doBruno.corpo.data[0].already_listed, false);
+  });
+
+  it("403: membro comum não busca no RAWG (só admin anuncia), e nem chama o RAWG", async () => {
+    const { bruno } = await api.empresaComAdminEMembro();
+    const res = await api.chamar("GET", "/rawg/games?search=hollow", { cookie: bruno.cookie });
+    assert.equal(res.status, 403);
+    assert.equal(res.corpo.error.code, "FORBIDDEN");
+    assert.equal(api.rawg.estado.chamadas, 0);
   });
 
   it("200: lista vazia quando o RAWG não acha nada", async () => {
@@ -72,10 +81,10 @@ describe("GET /rawg/games", () => {
 });
 
 describe("POST /games", () => {
-  it("201: grava a ficha do RAWG, o dono, a empresa e os gêneros em português", async () => {
-    const { empresa, bruno } = await api.empresaComAdminEMembro();
+  it("201: grava a ficha do RAWG (com a descrição), o dono, a empresa e os gêneros em português", async () => {
+    const { empresa, ana } = await api.empresaComAdminEMembro();
     const res = await api.chamar("POST", "/games", {
-      cookie: bruno.cookie,
+      cookie: ana.cookie,
       body: { rawg_id: 9767, rental_price: 9.9, sale_price: 79.9 },
     });
     assert.equal(res.status, 201);
@@ -83,9 +92,19 @@ describe("POST /games", () => {
     assert.equal(res.corpo.released_at, "2017-02-23");
     assert.equal(res.corpo.rental_price, 9.9);
     assert.equal(res.corpo.sale_price, 79.9);
-    assert.deepEqual(res.corpo.owner, { id: bruno.usuario.id, name: "Bruno" });
+    assert.match(res.corpo.description, /^Forge your own path in Hollow Knight!/);
+    assert.deepEqual(res.corpo.owner, { id: ana.usuario.id, name: "Ana" });
     assert.deepEqual(res.corpo.genres.map((g) => g.name), ["Ação", "Indie", "Plataforma"]);
     assert.equal(api.controle.jogos.get(res.corpo.id).company_id, empresa.id);
+  });
+
+  it("403: membro comum não anuncia; nada é gravado e o RAWG nem é chamado", async () => {
+    const { bruno } = await api.empresaComAdminEMembro();
+    const res = await api.chamar("POST", "/games", { cookie: bruno.cookie, body: { rawg_id: 9767, sale_price: 10 } });
+    assert.equal(res.status, 403);
+    assert.equal(res.corpo.error.code, "FORBIDDEN");
+    assert.equal(api.controle.jogos.size, 0);
+    assert.equal(api.rawg.estado.chamadas, 0);
   });
 
   it("201: só um preço; o outro vira null (modalidade não oferecida)", async () => {
@@ -96,17 +115,19 @@ describe("POST /games", () => {
     assert.equal(soVende.rental_price, null);
   });
 
-  it("201: gênero que o catálogo não tem é criado com o nome do RAWG; data e capa podem vir vazias", async () => {
+  it("201: gênero que o catálogo não tem é criado com o nome do RAWG; data, capa e descrição podem vir vazias", async () => {
     const { ana } = await api.empresaComAdminEMembro();
     const jogo = await api.anunciar(ana.cookie, 777, { sale_price: 10 });
     assert.deepEqual(jogo.genres.map((g) => g.name), ["Adventure"]);
     assert.equal(jogo.released_at, null);
     assert.equal(jogo.cover_url, null);
+    assert.equal(jogo.description, null);
     assert.equal(api.controle.generos.size, 6);
   });
 
-  it("o mesmo jogo pode ser anunciado por outro membro, ou pelo mesmo membro em outra empresa", async () => {
+  it("o mesmo jogo pode ser anunciado por outro admin, ou pelo mesmo admin em outra empresa", async () => {
     const { ana, bruno } = await api.empresaComAdminEMembro();
+    await api.mudarPapel(ana.cookie, bruno.usuario.id, "admin");
     await api.anunciar(ana.cookie, 9767);
     await api.anunciar(bruno.cookie, 9767);
     await api.criarEmpresa(ana.cookie, "Clube do Cartucho");
@@ -176,7 +197,8 @@ describe("GET /games", () => {
     const base = await api.empresaComAdminEMembro();
     await api.anunciar(base.ana.cookie, 9767, { rental_price: 9.9, sale_price: 79.9 }); // Hollow Knight
     await api.anunciar(base.ana.cookie, 654, { rental_price: 7.5 }); // Stardew: só aluga
-    await api.anunciar(base.bruno.cookie, 22121, { sale_price: 59.9 }); // Celeste: só vende, do Bruno
+    // Celeste: só vende, do Bruno (anunciou quando era admin; hoje é membro)
+    await api.comoAdminTemporario(base.ana.cookie, base.bruno, () => api.anunciar(base.bruno.cookie, 22121, { sale_price: 59.9 }));
     return base;
   }
 
@@ -249,9 +271,11 @@ describe("GET /games/:id", () => {
 });
 
 describe("PATCH /games/:id", () => {
-  it("200: o dono muda um preço; o outro fica como estava", async () => {
-    const { bruno } = await api.empresaComAdminEMembro();
-    const jogo = await api.anunciar(bruno.cookie, 9767, { rental_price: 9.9, sale_price: 79.9 });
+  it("200: o dono muda um preço; o outro fica como estava (mesmo sem ser mais admin)", async () => {
+    const { ana, bruno } = await api.empresaComAdminEMembro();
+    const jogo = await api.comoAdminTemporario(ana.cookie, bruno, () =>
+      api.anunciar(bruno.cookie, 9767, { rental_price: 9.9, sale_price: 79.9 })
+    );
     const res = await api.esperar(200, "PATCH", `/games/${jogo.id}`, { cookie: bruno.cookie, body: { sale_price: 69.9 } });
     assert.equal(res.corpo.sale_price, 69.9);
     assert.equal(res.corpo.rental_price, 9.9);
@@ -259,7 +283,9 @@ describe("PATCH /games/:id", () => {
 
   it("200: null deixa de oferecer a modalidade; o admin da empresa também pode alterar", async () => {
     const { ana, bruno } = await api.empresaComAdminEMembro();
-    const jogo = await api.anunciar(bruno.cookie, 9767, { rental_price: 9.9, sale_price: 79.9 });
+    const jogo = await api.comoAdminTemporario(ana.cookie, bruno, () =>
+      api.anunciar(bruno.cookie, 9767, { rental_price: 9.9, sale_price: 79.9 })
+    );
     const res = await api.esperar(200, "PATCH", `/games/${jogo.id}`, { cookie: ana.cookie, body: { rental_price: null } });
     assert.equal(res.corpo.rental_price, null);
   });
@@ -346,7 +372,7 @@ describe("DELETE /games/:id", () => {
 
   it("204: o admin retira o anúncio de outro membro", async () => {
     const { ana, bruno } = await api.empresaComAdminEMembro();
-    const jogo = await api.anunciar(bruno.cookie, 9767);
+    const jogo = await api.comoAdminTemporario(ana.cookie, bruno, () => api.anunciar(bruno.cookie, 9767));
     await api.esperar(204, "DELETE", `/games/${jogo.id}`, { cookie: ana.cookie });
   });
 
@@ -376,7 +402,7 @@ describe("DELETE /games/:id", () => {
 describe("jogos e a saída de membros", () => {
   it("quem sai da empresa tem os anúncios dela retirados da vitrine", async () => {
     const { ana, bruno } = await api.empresaComAdminEMembro();
-    await api.anunciar(bruno.cookie, 9767);
+    await api.comoAdminTemporario(ana.cookie, bruno, () => api.anunciar(bruno.cookie, 9767));
     await api.anunciar(ana.cookie, 654, { rental_price: 7.5 });
     await api.esperar(204, "DELETE", `/members/${bruno.usuario.id}`, { cookie: ana.cookie });
     const res = await api.esperar(200, "GET", "/games", { cookie: ana.cookie });

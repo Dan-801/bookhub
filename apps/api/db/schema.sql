@@ -120,6 +120,7 @@ CREATE TABLE games (
   name         VARCHAR(200)  NOT NULL,
   released_at  DATE          NULL,
   cover_url    VARCHAR(500)  NULL,                     -- capa do RAWG ou a enviada pelo dono
+  description  TEXT          NULL,                     -- descrição do RAWG (em inglês), até 5000 caracteres
   rental_price DECIMAL(10,2) NULL,                     -- mensalidade; vazio = não aluga
   sale_price   DECIMAL(10,2) NULL,                     -- vitalício; vazio = não vende
   created_at   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,

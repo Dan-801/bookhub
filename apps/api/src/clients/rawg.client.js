@@ -59,7 +59,7 @@ export function criarRawgClient({ apiKey, fetch: buscar = globalThis.fetch, base
       return { total: Number(corpo.count) || 0, jogos: (corpo.results ?? []).map(resumo) };
     },
 
-    // Ficha com os gêneros, ou null se o jogo não existe no RAWG.
+    // Ficha com a descrição e os gêneros, ou null se o jogo não existe no RAWG.
     async buscarJogo(rawgId) {
       const corpo = await pedir(`/games/${rawgId}`);
       if (!corpo) {
@@ -67,6 +67,7 @@ export function criarRawgClient({ apiKey, fetch: buscar = globalThis.fetch, base
       }
       return {
         ...resumo(corpo),
+        description: descricao(corpo.description_raw),
         genres: (corpo.genres ?? []).map((g) => ({ rawg_id: g.id, name: g.name })),
       };
     },
@@ -80,6 +81,18 @@ function resumo(jogo) {
     released_at: jogo.released || null, // "AAAA-MM-DD", ou vazio quando o RAWG não sabe
     cover_url: jogo.background_image || null,
   };
+}
+
+// A descrição em texto puro (description_raw), sem HTML. O RAWG só tem em inglês.
+// Vazia vira null; muito longa é cortada, para caber folgada no TEXT do banco.
+export const DESCRICAO_MAX = 5000;
+
+function descricao(texto) {
+  if (typeof texto !== "string" || texto.trim() === "") {
+    return null;
+  }
+  const limpo = texto.trim();
+  return limpo.length > DESCRICAO_MAX ? limpo.slice(0, DESCRICAO_MAX - 1).trimEnd() + "…" : limpo;
 }
 
 function rawgIndisponivel() {

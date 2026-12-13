@@ -1,0 +1,21 @@
+.capa {
+  position: relative;
+  overflow: hidden;
+  background: var(--cor-superficie-solida);
+}
+
+.capa img {
+  object-fit: cover;
+}
+
+.reserva {
+  display: grid;
+  place-items: center;
+}
+
+.reserva span {
+  font-size: 2.6rem;
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.9);
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
+}

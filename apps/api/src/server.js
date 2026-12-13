@@ -7,7 +7,11 @@ import { criarRawgClient } from "./clients/rawg.client.js";
 
 const config = carregarConfig();
 const db = criarPool(config.db);
-const app = criarApp({ db, rawg: criarRawgClient({ apiKey: config.rawg.apiKey }) });
+const app = criarApp({
+  db,
+  rawg: criarRawgClient({ apiKey: config.rawg.apiKey }),
+  corsOrigins: config.corsOrigins,
+});
 
 // No Express 5, um erro ao abrir a porta (ex.: já ocupada) chega neste mesmo callback.
 const servidor = app.listen(config.port, config.host, async (erro) => {

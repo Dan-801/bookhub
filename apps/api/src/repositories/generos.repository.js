@@ -30,6 +30,9 @@ export function criarGenerosRepository(db) {
       if (generos.length === 0) {
         return [];
       }
+      // Sempre na mesma ordem (rawg_id crescente): duas transações travam as linhas
+      // na mesma sequência, o que diminui os deadlocks.
+      generos = [...generos].sort((a, b) => a.rawg_id - b.rawg_id);
       await db.query(
         `INSERT INTO genres (rawg_id, name) VALUES ${generos.map(() => "(?, ?)").join(", ")} AS novo
          ON DUPLICATE KEY UPDATE rawg_id = novo.rawg_id`,

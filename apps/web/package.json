@@ -1,13 +1,31 @@
 {
   "name": "@stayvile/web",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "Site da STAYVILE, servido pela API no mesmo endereço",
-  "type": "module",
+  "description": "Frontend da STAYVILE em Next.js: chama a API pelo servidor do Next",
   "engines": {
     "node": ">=24"
   },
   "scripts": {
+    "dev": "next dev -p 3001",
+    "build": "next build",
+    "start": "next start -p 3001",
+    "lint": "eslint",
     "test": "node --test"
+  },
+  "dependencies": {
+    "lucide-react": "^1.91.0",
+    "next": "^16.5.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "server-only": "^0.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "eslint": "^10.17.0",
+    "eslint-config-next": "^16.5.1",
+    "typescript": "^5.9.3"
   }
 }

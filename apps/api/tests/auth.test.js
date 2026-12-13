@@ -24,6 +24,13 @@ describe("POST /auth/login", () => {
     assert.match(res.setCookie, /Max-Age=10800/);
   });
 
+  it("200: devolve também o token no corpo, o mesmo do cookie (para o servidor do Next)", async () => {
+    await api.cadastrar("Ana", "ana@email.com");
+    const res = await api.esperar(200, "POST", "/auth/login", { body: { email: "ana@email.com", password: SENHA } });
+    assert.match(res.corpo.token, /^[0-9a-f]{64}$/);
+    assert.equal(res.cookie, `stayvile_sessao=${res.corpo.token}`);
+  });
+
   it("guarda no banco só o hash do token, não o token", async () => {
     await api.cadastrar("Ana", "ana@email.com");
     const cookie = await api.entrar("ana@email.com");
@@ -173,5 +180,34 @@ describe("POST /auth/logout", () => {
     const res = await api.chamar("POST", "/auth/logout");
     assert.equal(res.status, 401);
     assert.equal(res.corpo.error.code, "UNAUTHORIZED");
+  });
+});
+
+describe("token no cabeçalho Authorization: Bearer (ADR 0010)", () => {
+  it("vale como o cookie: GET /users/me, troca de empresa e logout", async () => {
+    await api.cadastrar("Ana", "ana@email.com");
+    const { corpo } = await api.esperar(200, "POST", "/auth/login", { body: { email: "ana@email.com", password: SENHA } });
+    const headers = { Authorization: `Bearer ${corpo.token}` };
+
+    const eu = await api.esperar(200, "GET", "/users/me", { headers });
+    assert.equal(eu.corpo.email, "ana@email.com");
+
+    assert.equal((await api.chamar("POST", "/auth/logout", { headers })).status, 204);
+    assert.equal((await api.chamar("GET", "/users/me", { headers })).status, 401);
+  });
+
+  it("401: token errado, outro tipo de Authorization ou cabeçalho vazio", async () => {
+    const token = "a".repeat(64);
+    for (const valor of [`Bearer ${token}`, `Basic ${token}`, "Bearer", "Bearer x y"]) {
+      const res = await api.chamar("GET", "/users/me", { headers: { Authorization: valor } });
+      assert.equal(res.status, 401, valor);
+      assert.equal(res.corpo.error.code, "UNAUTHORIZED", valor);
+    }
+  });
+
+  it("o Authorization tem a preferência: com ele inválido, o cookie válido não salva", async () => {
+    const { cookie } = await api.pessoa("Ana", "ana@email.com");
+    const res = await api.chamar("GET", "/users/me", { cookie, headers: { Authorization: "Bearer invalido" } });
+    assert.equal(res.status, 401);
   });
 });

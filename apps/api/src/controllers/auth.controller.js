@@ -8,7 +8,9 @@ export function criarAuthController({ authService }) {
     async entrar(req, res) {
       const { token, conta } = await authService.entrar(validarLogin(req.body));
       gravarCookieDeSessao(res, token);
-      res.json(conta);
+      // O token também vai no corpo para o servidor do Next, que o guarda num cookie
+      // HttpOnly dele e manda de volta em Authorization: Bearer (ADR 0010).
+      res.json({ ...conta, token });
     },
 
     async trocarEmpresa(req, res) {

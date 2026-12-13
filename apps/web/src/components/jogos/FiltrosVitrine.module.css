@@ -1,0 +1,37 @@
+.filtros {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.campo {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--cor-texto-suave);
+}
+
+.campo input,
+.campo select {
+  min-width: 180px;
+  padding: 8px 10px;
+  border-radius: var(--raio-pequeno);
+  border: 1px solid var(--cor-borda-forte);
+  background: rgba(3, 10, 30, 0.7);
+  color: var(--cor-texto);
+  font-weight: 500;
+}
+
+.buscar {
+  padding: 8px 16px;
+  border-radius: var(--raio-pequeno);
+  border: 1px solid var(--cor-borda-forte);
+  background: var(--cor-superficie-alta);
+  color: var(--cor-texto);
+  font-weight: 600;
+  cursor: pointer;
+}

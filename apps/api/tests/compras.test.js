@@ -26,9 +26,12 @@ async function cenario() {
   const { empresa, ana, bruno } = await api.empresaComAdminEMembro();
   const carla = await membroNovo(empresa, ana.cookie, "Carla");
   const dani = await membroNovo(empresa, ana.cookie, "Dani");
-  const hollow = await api.anunciar(carla.cookie, 9767, { rental_price: 9.9, sale_price: 79.9 });
-  const stardew = await api.anunciar(carla.cookie, 654, { rental_price: 7.5 });
-  const celeste = await api.anunciar(carla.cookie, 22121, { sale_price: 59.9 });
+  // Só admin anuncia: Carla anuncia como admin e depois volta a ser membro, dona dos jogos.
+  const { hollow, stardew, celeste } = await api.comoAdminTemporario(ana.cookie, carla, async () => ({
+    hollow: await api.anunciar(carla.cookie, 9767, { rental_price: 9.9, sale_price: 79.9 }),
+    stardew: await api.anunciar(carla.cookie, 654, { rental_price: 7.5 }),
+    celeste: await api.anunciar(carla.cookie, 22121, { sale_price: 59.9 }),
+  }));
   return { empresa, ana, bruno, carla, dani, hollow, stardew, celeste };
 }
 

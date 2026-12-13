@@ -1,0 +1,172 @@
+/* ==========================================================
+   STAYVILE — estilos globais
+   Céu azul-noite com estrelas pequenas e brilho de glitter.
+   As cores e medidas ficam em variáveis (tokens) no :root; cada
+   componente tem o seu .module.css.
+   ========================================================== */
+
+:root {
+  --cor-ceu-topo: #050d24;
+  --cor-ceu-meio: #0a1f4d;
+  --cor-ceu-base: #123272;
+
+  --cor-superficie: rgba(10, 25, 60, 0.78);
+  --cor-superficie-alta: rgba(20, 44, 98, 0.88);
+  --cor-superficie-solida: #0c1d45;
+  --cor-borda: rgba(140, 175, 255, 0.2);
+  --cor-borda-forte: rgba(160, 195, 255, 0.4);
+
+  --cor-texto: #eaf0ff;
+  --cor-texto-suave: #a3b4d8;
+
+  --cor-primaria: #4f8cff;
+  --cor-primaria-escura: #2f68e0;
+  --cor-primaria-clara: #a9c6ff;
+  --cor-brilho: #ffe08a; /* dourado do glitter */
+
+  --cor-sucesso: #5ee39a;
+  --cor-sucesso-fundo: rgba(94, 227, 154, 0.14);
+  --cor-alerta: #ffcc55;
+  --cor-alerta-fundo: rgba(255, 204, 85, 0.14);
+  --cor-erro: #ff8a8a;
+  --cor-erro-fundo: rgba(255, 138, 138, 0.14);
+
+  --fonte: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --raio: 10px;
+  --raio-pequeno: 6px;
+  --espaco: 16px;
+  --altura-topo: 64px;
+  --largura-menu: 248px;
+  --largura-menu-fechado: 68px;
+  --sombra: 0 10px 30px rgba(0, 0, 0, 0.35);
+  --desfoque: blur(10px);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+}
+
+body {
+  font-family: var(--fonte);
+  color: var(--cor-texto);
+  line-height: 1.5;
+  background: linear-gradient(180deg, var(--cor-ceu-topo) 0%, var(--cor-ceu-meio) 55%, var(--cor-ceu-base) 100%) fixed;
+}
+
+/* ---------- Céu estrelado ----------
+   Duas camadas fixas atrás de tudo, feitas só de gradientes (sem imagem):
+   ::before = estrelas pequenas brancas e azuladas, em ladrilhos de tamanhos
+   diferentes para não parecer repetido;
+   ::after  = o "glitter": pontinhos dourados, rosados e azuis que piscam. */
+body::before,
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+
+body::before {
+  background-image:
+    radial-gradient(1px 1px at 20px 30px, #ffffff, transparent),
+    radial-gradient(1px 1px at 130px 80px, #dfe9ff, transparent),
+    radial-gradient(1.5px 1.5px at 60px 150px, #ffffff, transparent),
+    radial-gradient(1px 1px at 190px 190px, #b9ceff, transparent),
+    radial-gradient(1px 1px at 90px 260px, #ffffff, transparent),
+    radial-gradient(1px 1px at 240px 40px, #cfe0ff, transparent),
+    radial-gradient(1.5px 1.5px at 300px 230px, #ffffff, transparent),
+    radial-gradient(1px 1px at 330px 120px, #e6eeff, transparent);
+  background-size: 350px 300px;
+  opacity: 0.75;
+}
+
+body::after {
+  background-image:
+    radial-gradient(2px 2px at 50px 60px, var(--cor-brilho), transparent),
+    radial-gradient(1.5px 1.5px at 210px 140px, #ffc4ee, transparent),
+    radial-gradient(2px 2px at 380px 40px, #9fd0ff, transparent),
+    radial-gradient(1.5px 1.5px at 460px 260px, var(--cor-brilho), transparent),
+    radial-gradient(2px 2px at 120px 330px, #ffffff, transparent),
+    radial-gradient(1.5px 1.5px at 300px 380px, #c6b8ff, transparent);
+  background-size: 520px 420px;
+  animation: cintilar 4.5s ease-in-out infinite alternate;
+}
+
+@keyframes cintilar {
+  0% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0.45;
+  }
+}
+
+/* Quem pede menos movimento no sistema não vê as estrelas piscando. */
+@media (prefers-reduced-motion: reduce) {
+  body::after {
+    animation: none;
+    opacity: 0.6;
+  }
+}
+
+/* ---------- Base ---------- */
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  line-height: 1.25;
+}
+
+a {
+  color: var(--cor-primaria-clara);
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--cor-primaria-clara);
+  outline-offset: 2px;
+}
+
+.texto-suave {
+  color: var(--cor-texto-suave);
+}
+
+.texto-pequeno {
+  font-size: 0.85rem;
+}
+
+/* Some da tela, mas o leitor de tela lê. */
+.so-leitor {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Painel de vidro: o fundo estrelado aparece de leve por trás. */
+.painel {
+  background: var(--cor-superficie);
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio);
+  backdrop-filter: var(--desfoque);
+  -webkit-backdrop-filter: var(--desfoque);
+}

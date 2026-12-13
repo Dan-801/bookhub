@@ -7,7 +7,7 @@
 import { escaparLike, marcadores } from "./sql.js";
 
 const COLUNAS = `
-  g.id, g.rawg_id, g.name, g.released_at, g.cover_url, g.rental_price, g.sale_price,
+  g.id, g.rawg_id, g.name, g.released_at, g.cover_url, g.description, g.rental_price, g.sale_price,
   g.created_at, g.owner_id, u.name AS owner_name`;
 
 const FROM_ATIVOS = `
@@ -15,8 +15,22 @@ const FROM_ATIVOS = `
   JOIN users AS u ON u.id = g.owner_id
   WHERE g.company_id = ? AND g.deleted_at IS NULL`;
 
-// Só estes preços podem ir para o UPDATE. O nome da coluna nunca vem de quem chamou.
-const PRECOS = ["rental_price", "sale_price"];
+// Só estas colunas podem ir para o UPDATE. O nome da coluna nunca vem de quem chamou.
+const EDITAVEIS = ["rental_price", "sale_price", "description"];
+
+// Top 10: anúncios ativos com mais compras (ou inscrições de aluguel) nos últimos dias.
+function rankingSql(tabela, coluna) {
+  return `
+    SELECT g.id, g.name, g.cover_url, g.rental_price, g.sale_price, g.owner_id, u.name AS owner_name,
+           COUNT(*) AS total
+    FROM ${tabela} AS t
+    JOIN games AS g ON g.company_id = t.company_id AND g.id = t.game_id
+    JOIN users AS u ON u.id = g.owner_id
+    WHERE t.company_id = ? AND t.${coluna} >= NOW() - INTERVAL ? DAY AND g.deleted_at IS NULL
+    GROUP BY g.id, g.name, g.cover_url, g.rental_price, g.sale_price, g.owner_id, u.name
+    ORDER BY total DESC, g.name, g.id
+    LIMIT ?`;
+}
 
 export function criarJogosRepository(db) {
   return {
@@ -93,11 +107,11 @@ export function criarJogosRepository(db) {
     },
 
     // Devolve o id gerado. Lança ER_DUP_ENTRY se o dono já anuncia esse rawg_id na empresa.
-    async inserir({ companyId, ownerId, rawgId, name, releasedAt, coverUrl, rentalPrice, salePrice }) {
+    async inserir({ companyId, ownerId, rawgId, name, releasedAt, coverUrl, description = null, rentalPrice, salePrice }) {
       const [resultado] = await db.query(
-        `INSERT INTO games (company_id, owner_id, rawg_id, name, released_at, cover_url, rental_price, sale_price)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        [companyId, ownerId, rawgId, name, releasedAt, coverUrl, rentalPrice, salePrice]
+        `INSERT INTO games (company_id, owner_id, rawg_id, name, released_at, cover_url, description, rental_price, sale_price)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [companyId, ownerId, rawgId, name, releasedAt, coverUrl, description, rentalPrice, salePrice]
       );
       return resultado.insertId;
     },
@@ -113,16 +127,26 @@ export function criarJogosRepository(db) {
       }
     },
 
-    // precos: { rental_price?, sale_price? }, já conferidos pelas regras de preço.
-    async atualizarPrecos(companyId, id, precos) {
-      const nomes = Object.keys(precos).filter((nome) => PRECOS.includes(nome));
+    // campos: { rental_price?, sale_price?, description? }, já conferidos pelas regras.
+    async atualizar(companyId, id, campos) {
+      const nomes = Object.keys(campos).filter((nome) => EDITAVEIS.includes(nome));
       if (nomes.length === 0) {
         return;
       }
       await db.query(
         `UPDATE games SET ${nomes.map((n) => `${n} = ?`).join(", ")} WHERE company_id = ? AND id = ? AND deleted_at IS NULL`,
-        [...nomes.map((n) => precos[n]), companyId, id]
+        [...nomes.map((n) => campos[n]), companyId, id]
       );
+    },
+
+    async maisComprados({ companyId, dias, limite }) {
+      const [linhas] = await db.query(rankingSql("purchases", "purchased_at"), [companyId, dias, limite]);
+      return linhas;
+    },
+
+    async maisAlugados({ companyId, dias, limite }) {
+      const [linhas] = await db.query(rankingSql("loans", "loaned_at"), [companyId, dias, limite]);
+      return linhas;
     },
 
     async temAluguelEmAberto(companyId, id) {

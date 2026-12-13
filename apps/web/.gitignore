@@ -1,0 +1,10 @@
+# Dependências e build do Next
+/node_modules
+/.next/
+/out/
+*.tsbuildinfo
+next-env.d.ts
+
+# Variáveis de ambiente: só o .env.example vai para o repositório
+.env*
+!.env.example
