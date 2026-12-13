@@ -13,11 +13,12 @@
 -- traduzido para português. O rawg_id é o do RAWG.
 --
 -- Duas empresas (ADR 0009). Carla, Dani e Bruno participam das duas, com papéis
--- diferentes: Carla é member na Pixel e admin no Cartucho.
+-- diferentes: Carla é member na Pixel e admin no Cartucho. Só admin anuncia jogo,
+-- então a Dani, que anuncia nas duas, é admin nas duas.
 --
 --                       Locadora Pixel (1)   Clube do Cartucho (2)
 --   Admin STAYVILE (1)  admin                -
---   Dani (2)            member               member
+--   Dani (2)            admin                admin
 --   Bruno (3)           member               member
 --   Carla (4)           member               admin
 --   Eva (5)             member               -
@@ -69,12 +70,12 @@ INSERT INTO genres (rawg_id, name) VALUES
 -- 2º nível: quem participa de cada empresa, e com qual papel
 INSERT INTO company_users (id, company_id, user_id, role) VALUES
   (1, 1, 1, 'admin'),   -- Pixel: Admin STAYVILE
-  (2, 1, 2, 'member'),  -- Pixel: Dani
+  (2, 1, 2, 'admin'),   -- Pixel: Dani (anuncia os jogos)
   (3, 1, 3, 'member'),  -- Pixel: Bruno
   (4, 1, 4, 'member'),  -- Pixel: Carla
   (5, 1, 5, 'member'),  -- Pixel: Eva
   (6, 2, 4, 'admin'),   -- Cartucho: Carla
-  (7, 2, 2, 'member'),  -- Cartucho: Dani
+  (7, 2, 2, 'admin'),   -- Cartucho: Dani (anuncia o Celeste)
   (8, 2, 3, 'member');  -- Cartucho: Bruno
 
 -- 3º nível: jogos. Na Pixel, os três jogos da página, anunciados pela Dani.

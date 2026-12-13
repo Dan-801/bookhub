@@ -136,6 +136,20 @@ export function criarRepositoriosEmMemoria() {
   };
   const jogosAtivosDa = (companyId) => [...jogos.values()].filter((j) => j.company_id === companyId && !j.deleted_at);
   const comDono = (j) => ({ ...j, owner_name: usuarios.get(j.owner_id).name });
+  // Como o SQL do ranking: conta por anúncio ativo nos últimos `dias`, maior total primeiro.
+  const ranking = (registros, coluna, { companyId, dias, limite }) => {
+    const desde = Date.now() - dias * 24 * 60 * 60 * 1000;
+    const totais = new Map();
+    for (const r of registros.values()) {
+      const jogo = jogos.get(r.game_id);
+      if (r.company_id !== companyId || r[coluna].getTime() < desde || !jogo || jogo.deleted_at) continue;
+      totais.set(jogo.id, (totais.get(jogo.id) ?? 0) + 1);
+    }
+    return [...totais]
+      .map(([id, total]) => ({ ...comDono(jogos.get(id)), total }))
+      .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name) || a.id - b.id)
+      .slice(0, limite);
+  };
   const comoDecimal = (valor) => (valor === null ? null : valor.toFixed(2));
   const casa = (conjunto, userId, companyId) =>
     companyId === null
@@ -394,13 +408,20 @@ export function criarRepositoriosEmMemoria() {
       async definirGeneros(gameId, genreIds) {
         generosDoJogo.set(gameId, [...genreIds]);
       },
-      async atualizarPrecos(companyId, id, precos) {
+      async atualizar(companyId, id, campos) {
         const j = await repositorios.jogos.buscar(companyId, id);
         if (!j) return;
         const original = jogos.get(id);
         for (const campo of ["rental_price", "sale_price"]) {
-          if (campo in precos) original[campo] = comoDecimal(precos[campo]);
+          if (campo in campos) original[campo] = comoDecimal(campos[campo]);
         }
+        if ("description" in campos) original.description = campos.description;
+      },
+      async maisComprados(filtro) {
+        return ranking(compras, "purchased_at", filtro);
+      },
+      async maisAlugados(filtro) {
+        return ranking(alugueis, "loaned_at", filtro);
       },
       async temAluguelEmAberto(companyId, id) {
         return (

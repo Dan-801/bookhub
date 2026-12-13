@@ -81,8 +81,11 @@ describe("integração com MySQL: jogos e gêneros", { skip: !temBanco && "sem D
       const contas = "SELECT id FROM users WHERE email LIKE ?";
       const padraoEmpresa = `integ-${sufixo} %`;
       const padraoEmail = `integ-%-${sufixo}@teste.local`;
-      // Ordem do RESTRICT: jogos (game_genres sai junto, CASCADE), sessões, vínculos, empresas, contas, gênero.
-      await pool.query(`DELETE FROM games WHERE company_id IN (${empresas})`, [padraoEmpresa]);
+      // Ordem do RESTRICT: compras e aluguéis (do teste do ranking), jogos (game_genres sai junto,
+      // CASCADE), sessões, vínculos, empresas, contas, gênero.
+      for (const tabela of ["purchases", "loans", "games"]) {
+        await pool.query(`DELETE FROM ${tabela} WHERE company_id IN (${empresas})`, [padraoEmpresa]);
+      }
       await pool.query(`DELETE FROM sessions WHERE user_id IN (${contas})`, [padraoEmail]);
       await pool.query(`DELETE FROM company_users WHERE company_id IN (${empresas}) OR user_id IN (${contas})`, [
         padraoEmpresa,
@@ -194,6 +197,43 @@ describe("integração com MySQL: jogos e gêneros", { skip: !temBanco && "sem D
       pool.query("UPDATE games SET rental_price = 100 WHERE id = ?", [jogo.id]),
       (erro) => erro.code === "ER_CHECK_CONSTRAINT_VIOLATED"
     );
+  });
+
+  it("ranking da semana: o SQL conta compras e inscrições dos últimos 7 dias, por anúncio", async () => {
+    const adm = await adminDeEmpresaNova("ranking");
+    const hollow = (await esperar(201, "POST", "/games", { cookie: adm.cookie, body: { rawg_id: 9767, rental_price: 9.9, sale_price: 79.9 } })).corpo;
+    const celeste = (await esperar(201, "POST", "/games", { cookie: adm.cookie, body: { rawg_id: 22121, sale_price: 59.9 } })).corpo;
+    const membros = [];
+    for (const nome of ["rk1", "rk2"]) {
+      await esperar(201, "POST", "/users", { body: { name: nome, email: email(nome), password: SENHA } });
+      await esperar(201, "POST", "/members", { cookie: adm.cookie, body: { email: email(nome) } });
+      membros.push((await esperar(200, "POST", "/auth/login", { body: { email: email(nome), password: SENHA } })).cookie);
+    }
+    await esperar(201, "POST", "/purchases", { cookie: membros[0], body: { game_id: celeste.id } });
+    const antiga = (await esperar(201, "POST", "/purchases", { cookie: membros[1], body: { game_id: celeste.id } })).corpo;
+    await esperar(201, "POST", "/purchases", { cookie: membros[1], body: { game_id: hollow.id } });
+    await esperar(201, "POST", "/loans", { cookie: membros[0], body: { game_id: hollow.id } });
+
+    const antes = (await esperar(200, "GET", "/games/ranking", { cookie: adm.cookie })).corpo;
+    assert.deepEqual(antes.most_purchased.map((i) => [i.game.name, i.total]), [["Celeste", 2], ["Hollow Knight", 1]]);
+    assert.deepEqual(antes.most_rented.map((i) => [i.game.name, i.total]), [["Hollow Knight", 1]]);
+    assert.equal(antes.most_purchased[0].game.sale_price, 59.9);
+
+    await pool.query("UPDATE purchases SET purchased_at = NOW() - INTERVAL 8 DAY WHERE id = ?", [antiga.id]);
+    const depois = (await esperar(200, "GET", "/games/ranking", { cookie: adm.cookie })).corpo;
+    assert.deepEqual(depois.most_purchased.map((i) => [i.game.name, i.total]), [["Celeste", 1], ["Hollow Knight", 1]]);
+  });
+
+  it("descrição: o PATCH grava no TEXT do banco, e null limpa", async () => {
+    const adm = await adminDeEmpresaNova("descricao");
+    const jogo = (await esperar(201, "POST", "/games", { cookie: adm.cookie, body: { rawg_id: 654, rental_price: 7.5 } })).corpo;
+    const texto = "Cuide da fazenda do seu avô em Pelican Town. ".repeat(50).trim();
+    await esperar(200, "PATCH", `/games/${jogo.id}`, { cookie: adm.cookie, body: { description: texto } });
+    const [[linha]] = await pool.query("SELECT description FROM games WHERE id = ?", [jogo.id]);
+    assert.equal(linha.description, texto);
+    await esperar(200, "PATCH", `/games/${jogo.id}`, { cookie: adm.cookie, body: { description: null } });
+    const [[limpa]] = await pool.query("SELECT description FROM games WHERE id = ?", [jogo.id]);
+    assert.equal(limpa.description, null);
   });
 
   describe("dados do seed (só leitura)", () => {
