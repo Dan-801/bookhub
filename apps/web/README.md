@@ -1,83 +1,113 @@
 # apps/web/
 
-Site da STAYVILE: a página onde a pessoa entra, escolhe a empresa, anuncia jogos do RAWG, aluga, compra, devolve e acompanha os pagamentos.
-
-HTML, CSS e JavaScript puros, sem framework e sem etapa de build. O JavaScript usa módulos do próprio navegador (`<script type="module">`).
+Frontend da STAYVILE em **Next.js 16** (App Router, React 19, TypeScript), na porta **3001**. Conversa com a API (`apps/api`, porta 3000) **pelo servidor do Next**: o navegador recebe a página pronta e nunca vê o token ([ADR 0010](../../docs/adr/0010-frontend-nextjs-e-token-bearer.md)).
 
 ## Como rodar
 
-O site fala com a API, então não abre mais com dois cliques no `index.html`: **a própria API serve o site**, no mesmo endereço. Assim o cookie de sessão vai junto em cada chamada, sem configurar CORS.
+Pré-requisitos: **Node.js 24** e a **API no ar** (`npm run dev` na pasta `apps/api`, veja o [README da API](../api/README.md#como-rodar)).
 
-1. Suba a API (veja [apps/api/README.md](../api/README.md#como-rodar)): `npm run dev` na pasta `apps/api`.
-2. Abra `http://127.0.0.1:3000`.
-3. Crie uma conta na página, ou entre com uma conta do seed depois de rodar `npm run senha-dev` na pasta `apps/api` (o script mostra a senha de cada conta no terminal).
+```bash
+cd apps/web
+npm install
+cp .env.example .env.local   # no Windows (PowerShell): Copy-Item .env.example .env.local
+npm run dev                  # http://localhost:3001
+```
 
-Com o seed, dá para ver as duas empresas (Locadora Pixel e Clube do Cartucho), um aluguel de cada status e a suspensão por atraso.
+| Comando | O que faz |
+|---|---|
+| `npm run dev` | Servidor de desenvolvimento na porta 3001 |
+| `npm run build` | Build de produção (confere os tipos) |
+| `npm start` | Roda o build na porta 3001 |
+| `npm run lint` | ESLint |
+| `npm test` | Testes das regras de tela (`tests/`), no Node, sem navegador |
+
+### Variáveis (`.env.local`)
+
+| Variável | Para que serve |
+|---|---|
+| `API_URL` | Endereço da API usado pelo **servidor** do Next (Server Components e Server Actions). Servidor → API não passa por CORS |
+| `NEXT_PUBLIC_API_URL` | Endereço da API para o **navegador**. Vai no JavaScript da página (nunca ponha segredo com esse prefixo) e exige a origem `http://localhost:3001` no `CORS_ORIGINS` da API. Hoje nenhuma tela usa |
+
+Mudou o `.env.local`? Reinicie o `npm run dev`.
+
+### Contas para testar
+
+Com o seed carregado no banco **local**, `npm run senha-dev` (na pasta `apps/api`) dá uma senha a cada conta e mostra no terminal. Ou crie uma conta na tela de entrada.
+
+| Conta | Papel | Para ver |
+|---|---|---|
+| `dani@example.com` | admin nas duas empresas | Anunciar, editar anúncio, registrar pagamento, membros, escolher a empresa no login |
+| `eva@example.com` | membro só da Locadora Pixel | Entra direto na empresa; alugar, comprar, devolver |
+| `bruno@example.com` | membro das duas, **suspenso** na Pixel | Faixa de suspensão e botões bloqueados |
 
 ## Telas
 
-| Tela | O que tem |
-|---|---|
-| **Entrar / Criar conta** | Login por e-mail e senha. Criar conta já entra em seguida |
-| **Escolha a empresa** | Aparece quando a pessoa participa de várias empresas (ou de nenhuma). Dá para escolher uma ou criar outra (quem cria vira admin) |
-| **Vitrine** | Os jogos da empresa ativa, com busca por nome, filtro de gênero e de modalidade, e paginação. Na coluna ao lado, **Anunciar jogo**: busca no RAWG, escolha do jogo e preços |
-| **Aluguéis** | Os aluguéis que a pessoa fez e os dos jogos que ela anuncia (o admin vê todos), com filtro por status, meses pagos e prazos |
-| **Compras** | As compras que a pessoa fez e as dos jogos que ela anuncia (o admin vê todas) |
-| **Membros** | Só para admin: adicionar uma conta pelo e-mail, mudar o papel, remover. O próprio admin pode sair da empresa |
+| Endereço | Tela | API |
+|---|---|---|
+| `/login` | Entrar ou criar conta | `POST /auth/login`, `POST /users` |
+| `/empresa` | Escolher a empresa (quem participa de várias) ou criar uma | `GET /companies`, `PUT /auth/company`, `POST /companies` |
+| `/vitrine` | **Top 10 da semana**, filtros (nome, gênero, oferta) e os jogos com descrição, preços e situação | `GET /games/ranking`, `GET /games`, `GET /loans`, `GET /purchases`, `POST /loans`, `POST /purchases` |
+| `/vitrine/[id]` | Ficha do jogo: capa, descrição inteira, gêneros. Dono ou admin edita preços e descrição, ou retira | `GET /games/:id`, `PATCH /games/:id`, `DELETE /games/:id` |
+| `/anunciar` | **Só admin.** Busca no RAWG ("Buscando no RAWG…"), escolha do jogo, preços e descrição em português | `GET /rawg/games`, `POST /games` |
+| `/alugueis` | Aluguéis com filtro de status; pagar o mês (dono ou admin), devolver, ver meses pagos | `GET /loans`, `POST /loans/:id/payments`, `POST /loans/:id/return` |
+| `/compras` | Compras feitas e vendas | `GET /purchases` |
+| `/membros` | **Só admin.** Membros, papel, remover, adicionar pelo e-mail | `GET/POST /members`, `PATCH/DELETE /members/:user_id` |
 
-No topo ficam as seções, o seletor da empresa ativa, o nome com o papel e o botão **Sair**. Quando a pessoa está suspensa na empresa ativa, uma faixa vermelha avisa o motivo.
+O layout da loja tem a **barra de cima** (marca, busca na vitrine, "Anunciar jogo" para admin, empresa ativa, quem está logado e Sair) e o **menu lateral retrátil** (seções, gêneros, "para alugar / para comprar" e trocar de empresa). Recolhido, o menu mostra só os ícones, e a escolha fica salva no navegador. No celular, ele abre por cima da página. O fundo é um céu azul com estrelas pequenas e um brilho de glitter, que para de piscar para quem pede menos movimento no sistema.
 
-## Regras que a página mostra
+## Estrutura
 
-A API confere tudo de novo. A página só evita mostrar botões que dariam erro, e explica o motivo quando um botão vem desativado.
+```
+src/
+├── proxy.ts              # sem o cookie do token, qualquer página leva para /login
+├── app/
+│   ├── layout.tsx        # <html>, fonte e o céu estrelado (globals.css)
+│   ├── login/            # entrar / criar conta (Server Actions em actions.ts)
+│   ├── empresa/          # escolher ou criar a empresa ativa
+│   ├── actions/sessao.ts # sair, trocar e criar empresa
+│   └── (loja)/           # grupo de rotas com o layout da loja (barra + menu)
+│       ├── layout.tsx    # confere o login na API (GET /users/me) e a empresa ativa
+│       ├── actions.ts    # Server Actions de escrita: alugar, comprar, pagar, anunciar...
+│       ├── loading.tsx   # "Carregando…" enquanto a página busca os dados
+│       ├── error.tsx     # último recurso para erro inesperado
+│       ├── vitrine/ anunciar/ alugueis/ compras/ membros/
+├── components/
+│   ├── ui/               # Botao, BotaoConfirmar, Campo, Etiqueta, Aviso, Paginacao, Toast, Capa
+│   ├── shell/            # AppShell, BarraTopo, MenuLateral, SeletorEmpresa, Logo
+│   ├── jogos/            # CartaoJogo, AcoesJogo, FeedTop10, FiltrosVitrine, PainelAnunciar, EditarAnuncio
+│   ├── alugueis/         # AcoesAluguel
+│   └── membros/          # LinhaMembro, NovoMembro
+└── lib/
+    ├── api.ts            # apiFetch + ApiError. Só no servidor ("server-only")
+    ├── session.ts        # cookie HttpOnly com o token (3 horas, como a sessão da API)
+    ├── auth.ts           # getConta(): quem está logado, com cache() por requisição
+    ├── data.ts           # leituras para as páginas + carregar(): erro vira texto na tela
+    ├── acoes.ts          # executar(): base das Server Actions (token, revalidatePath, erros)
+    ├── erros.ts          # mensagem e campos a partir de um ApiError
+    ├── regras.ts         # regras de tela, sem React (testadas em tests/regras.test.ts)
+    ├── format.ts         # reais, datas, plural
+    └── types.ts          # formatos das respostas da API
+```
 
-| Situação no cartão do jogo | Botões |
-|---|---|
-| **Disponível** | Alugar e/ou Comprar, conforme o que o dono oferece |
-| **Inscrito, aguardando o 1º pagamento** | Cancelar inscrição, Comprar |
-| **Alugado por você até dd/mm/aaaa** | Devolver, Comprar (a compra encerra o aluguel) |
-| **Pagamento em atraso** | Devolver. Comprar fica bloqueado pela suspensão |
-| **Seu (vitalício)** | Nenhum |
-| **Seu anúncio** | Preços e Retirar. O dono não aluga nem compra o próprio jogo |
+## Como a integração funciona
 
-- O **admin** também vê Preços e Retirar nos anúncios dos outros.
-- **Suspenso** na empresa (aluguel em atraso): Alugar e Comprar vêm desativados em todos os jogos daquela empresa, até pagar o mês ou devolver.
-- **Pagamento**: quem marca o mês pago é o dono do jogo ou um admin, na tela de Aluguéis, nunca quem alugou. Não há cobrança de verdade, só o registro. Com um mês pago que ainda não começou, o botão do próximo mês vem desativado.
-- **Ações sem volta** (comprar, devolver, cancelar, registrar pagamento, retirar anúncio, remover membro) pedem confirmação: o primeiro clique troca o texto do botão, e só o segundo clique, em até 5 segundos, executa.
-- Os **preços** seguem as regras da API: pelo menos uma modalidade, valores maiores que zero com até 2 casas, e a venda maior que o aluguel.
-- A **capa** vem do RAWG. Sem capa (ou se a imagem não carregar), o cartão mostra um degradê azul com a inicial do jogo. A capa enviada pelo dono fica para o PR de `PUT /games/:id/cover`.
-- **Sessão vencida** (3 horas): a próxima ação leva de volta para a tela de entrada, com o aviso.
+```
+Navegador ── pede a página ──▶ Servidor do Next (3001) ── Authorization: Bearer ──▶ API Express (3000) ── SQL ──▶ MySQL
+   ▲  cookie stayvile_token (HttpOnly)       lib/api.ts (server-only)                  valida a sessão no banco
+   └──────────── página pronta (HTML) ◀────────────┘
+```
 
-## Segurança
-
-- O texto que vem da API entra na página sempre como texto, nunca como HTML: um nome com `<script>` aparece escrito e não roda.
-- O cookie de sessão é `HttpOnly`: o JavaScript da página nem consegue lê-lo.
-- A API manda uma `Content-Security-Policy` que só deixa rodar scripts do próprio endereço (ver [Decisões do site](../api/README.md#decisões-do-site)).
-- A chave do RAWG fica só no servidor: a busca passa pela API (`GET /rawg/games`).
-
-## Organização dos arquivos
-
-| Arquivo | Para que serve |
-|---|---|
-| [index.html](index.html) | Estrutura das telas |
-| [css/styles.css](css/styles.css) | Estilos, com cores e espaçamentos em variáveis no `:root` |
-| [js/app.js](js/app.js) | Ponto de entrada: quem está logado, troca das telas e das seções, erros que valem para todas |
-| [js/api.js](js/api.js) | Todas as chamadas HTTP para a API |
-| [js/regras.js](js/regras.js) | Regras de tela, sem DOM: situação de cada jogo, ações de cada aluguel, leitura dos preços, mensagens de erro |
-| [js/dom.js](js/dom.js) | Ajudantes para montar a tela (elementos, paginação, botão com confirmação, capa) |
-| [js/formato.js](js/formato.js) | Reais, datas e plural em português |
-| [js/entrada.js](js/entrada.js) | Telas de entrar, criar conta e escolher a empresa |
-| [js/vitrine.js](js/vitrine.js) | Vitrine e cartões dos jogos |
-| [js/anunciar.js](js/anunciar.js) | Busca no RAWG e anúncio |
-| [js/alugueis.js](js/alugueis.js), [js/compras.js](js/compras.js), [js/membros.js](js/membros.js) | As outras seções |
-| [tests/](tests/) | Testes das regras e das chamadas HTTP, sem navegador |
-
-As pastas [src/](src/) continuam reservadas para quando o site passar a usar um framework.
+- **Login** (`login/actions.ts`): `POST /auth/login` devolve a conta e o `token`. O Next guarda o token num cookie `HttpOnly`, que o JavaScript do navegador não lê (protege contra XSS).
+- **Leitura**: as páginas são Server Components e chamam `lib/data.ts`. Cada resposta tem quatro estados na tela: carregando (`loading.tsx`), erro da API (caixa vermelha com a mensagem), lista vazia (texto explicando) e sucesso.
+- **Escrita**: botões e formulários chamam Server Actions. Depois de gravar, `revalidatePath` recarrega as páginas, então a lista e o Top 10 se atualizam sozinhos.
+- **Erros**: `fetch` não falha em 400 ou 500, por isso o `apiFetch` confere `res.ok` e transforma a resposta `{ error: { code, message, details } }` num `ApiError`. Os erros de validação (400) aparecem **junto do campo**. Sessão vencida (401) volta para o login; sem empresa ativa, para `/empresa`. **Backend desligado** mostra "Não consegui falar com a API. O backend está rodando na porta 3000?".
+- **Regras de tela** (`lib/regras.ts`): quais botões cada pessoa vê (alugar, comprar, devolver, cancelar, pagar) e por que um botão vem bloqueado. A API confere tudo de novo.
+- **Ações sem volta** (comprar, devolver, pagar, retirar, remover) pedem confirmação: o primeiro clique troca o texto do botão, e só o segundo, em até 5 segundos, executa.
 
 ## Testes
 
 ```bash
-npm test   # nesta pasta; não precisa instalar nada
+npm test   # tests/regras.test.ts: o Node 24 roda o TypeScript direto, sem instalar nada a mais
 ```
 
-Os testes rodam no Node (`node --test`) e cobrem os módulos que não mexem na tela: [regras.js](js/regras.js) e [api.js](js/api.js), este com um `fetch` falso no lugar da rede. Os testes da API conferem que a página, o CSS e os scripts são servidos com os cabeçalhos de segurança.
+O CI ([.github/workflows/web.yml](../../.github/workflows/web.yml)) roda `npm ci`, lint, testes e build.

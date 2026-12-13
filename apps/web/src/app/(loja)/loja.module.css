@@ -1,0 +1,157 @@
+/* Estilos compartilhados pelas páginas da loja. */
+
+.cabecalho {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 18px;
+}
+
+.cabecalho h1 {
+  font-size: 1.6rem;
+  text-shadow: 0 0 22px rgba(79, 140, 255, 0.4);
+}
+
+.cabecalho p {
+  margin: 0;
+}
+
+.grade {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 18px;
+}
+
+.registros {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.registro {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border-radius: var(--raio);
+  border: 1px solid var(--cor-borda);
+  background: var(--cor-superficie);
+  backdrop-filter: var(--desfoque);
+}
+
+.registro[data-alerta] {
+  border-color: rgba(255, 138, 138, 0.55);
+}
+
+.principal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.principal a {
+  color: var(--cor-texto);
+  font-weight: 700;
+  font-size: 1.05rem;
+  text-decoration: none;
+}
+
+.principal a:hover {
+  text-decoration: underline;
+}
+
+.dados {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 8px 16px;
+}
+
+.dados dt {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--cor-texto-suave);
+}
+
+.dados dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.chips a {
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--cor-borda-forte);
+  color: var(--cor-texto-suave);
+  text-decoration: none;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.chips a[aria-current] {
+  background: rgba(79, 140, 255, 0.22);
+  border-color: var(--cor-primaria-clara);
+  color: var(--cor-texto);
+}
+
+.duasColunas {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+@media (max-width: 1000px) {
+  .duasColunas {
+    grid-template-columns: 1fr;
+  }
+}
+
+.carregando {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--cor-primaria-clara);
+  font-weight: 600;
+}
+
+.brilho {
+  color: var(--cor-brilho);
+  animation: girar 1.4s linear infinite;
+  display: inline-block;
+}
+
+@keyframes girar {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brilho {
+    animation: none;
+  }
+}
+
+.foraDoAr {
+  max-width: 640px;
+  margin: 15vh auto 0;
+  padding: 0 16px;
+}

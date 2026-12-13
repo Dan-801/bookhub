@@ -9,9 +9,23 @@ Scripts do banco da STAYVILE em **MySQL 8.4**. O banco roda em dois lugares, com
 |---|---|---|
 | `schema.sql` | Cria as 10 tabelas (multi-tenant, com `companies` e `company_users`), na ordem pai → filho, e a view `loans_status` (status calculado dos aluguéis) | Uma vez, com o banco vazio |
 | `seed.sql` | Dados de exemplo: 2 empresas, 5 usuários com papéis diferentes em cada empresa, os 19 gêneros do RAWG, os jogos da página com os gêneros, um aluguel de cada status, mensalidades e compras | Depois do schema, só em desenvolvimento |
+| `migrations/` | Mudanças para bancos que já existem: `001-descricao-dos-jogos.sql` (coluna `games.description`) e `002-dani-admin-no-seed.sql` (Dani admin onde anuncia). Ver [Migrações](#migrações) | Uma vez cada, em ordem, num banco criado antes de 13/12/2026 |
 | `testes.sql` | Consultas com JOIN (inclusive as N:N de usuários × empresas e de jogos × gêneros), 17 erros de propósito (FK, FK composta entre empresas, CHECK, UNIQUE, ENUM, colunas geradas) e UPDATE seguro | Depois do seed, um bloco por vez |
 
 A modelagem completa e as regras estão em [modelagem-dados.md](../../../docs/architecture/modelagem-dados.md). A escolha do MySQL está no [ADR 0002](../../../docs/adr/0002-mysql-como-banco.md), o aluguel como assinatura mensal no [ADR 0005](../../../docs/adr/0005-aluguel-como-assinatura-mensal.md), as chaves inteiras no [ADR 0008](../../../docs/adr/0008-chaves-inteiras-com-auto-increment.md) e o multi-tenant no [ADR 0009](../../../docs/adr/0009-multi-tenant-com-empresas.md).
+
+## Migrações
+
+Um banco criado com o `schema.sql` e o `seed.sql` **antes de 13/12/2026** (o MySQL local e o `danidev`) precisa destas duas, em ordem, uma vez cada. Um banco novo, criado com os scripts atuais, já nasce assim.
+
+| Arquivo | O que muda | Rodar de novo |
+|---|---|---|
+| `001-descricao-dos-jogos.sql` | `ALTER TABLE games ADD COLUMN description TEXT NULL` ([ADR 0011](../../../docs/adr/0011-so-admin-anuncia.md)) | Dá erro `Duplicate column name`, sem estragar nada |
+| `002-dani-admin-no-seed.sql` | A Dani, dona dos anúncios do seed, vira admin nas duas empresas (só admin anuncia) | Não muda nada |
+
+Depois da 001, `npm run descricoes` (na pasta `apps/api`, com o `.env` apontando para o banco certo) busca no RAWG a descrição dos jogos que estão sem. Rodar de novo não muda o que já tem.
+
+No banco local foram aplicadas em 13/12/2026, com `mysql -u root -h 127.0.0.1 danidev < migrations/001-descricao-dos-jogos.sql` (e o mesmo para a 002). No EasyPanel, pelo phpMyAdmin (aba SQL) ou pelo console do serviço, como em [Rodar os scripts](#rodar-os-scripts).
 
 ## Atualizar um banco com o schema antigo
 
@@ -51,7 +65,7 @@ Em 04/12/2026 as tabelas foram recriadas com o schema multi-tenant, pelo console
 ### Conectar
 
 - **De dentro do EasyPanel** (a API, quando estiver lá): use o host interno que aparece em *Credentials*, na porta `3306`.
-- **Do seu computador** (DBeaver ou MySQL Workbench): exponha uma porta externa no serviço e use o IP do servidor + essa porta. Exponha só enquanto for usar: porta aberta é porta que qualquer um pode tentar.
+- **Do seu computador** (a API rodando em localhost, DBeaver, MySQL Workbench): exponha uma porta externa no serviço (aba **Expor**) e use o host externo `easypanel.cffranquias.com.br` + essa porta, como no guia do backend do curso. Porta aberta é porta que qualquer um pode tentar: senha forte e, de preferência, `DB_SSL_CA`.
 
 ### Rodar os scripts
 
@@ -106,7 +120,7 @@ DB_PASSWORD=
 DB_SSL_CA=
 ```
 
-- `DB_HOST`: `127.0.0.1` no computador. No EasyPanel, o host interno do serviço `danidev`.
+- `DB_HOST`: `127.0.0.1` com o MySQL local; `easypanel.cffranquias.com.br` (com a porta externa em `DB_PORT`) para usar o `danidev` do computador; o host interno do serviço só para uma API rodando dentro do EasyPanel.
 - `DB_SSL_CA` é opcional: o caminho do `ca.pem` do MySQL, para a API conferir o certificado do banco ([ADR 0006](../../../docs/adr/0006-node-express-mysql2-na-api.md)).
 
 ## Gêneros

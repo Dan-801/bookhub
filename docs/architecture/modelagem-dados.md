@@ -141,6 +141,7 @@ Jogo anunciado por um membro, dentro de uma empresa. Os dados de catálogo vêm 
 | `name` | texto | Sim | |
 | `released_at` | data | Não | Nem todo jogo do RAWG tem data |
 | `cover_url` | texto | Não | Capa do RAWG, ou a enviada pelo dono, que substitui a do RAWG (arquivo em `uploads/covers/` no servidor) |
+| `description` | texto longo (`TEXT`) | Não | Descrição do anúncio, até 5.000 caracteres: a que o admin escreveu em português ou, sem ela, a do RAWG (em inglês). Desde 13/12/2026 ([ADR 0011](../adr/0011-so-admin-anuncia.md)) |
 | `rental_price` | decimal (10,2) | Não | Mensalidade do aluguel, maior que 0. Vazio = não oferece aluguel |
 | `sale_price` | decimal (10,2) | Não | Valor da venda, maior que 0. Vazio = não oferece venda |
 | `created_at` | data/hora | Sim | |
@@ -314,6 +315,7 @@ Table games {
   name varchar [not null]
   released_at date
   cover_url varchar [note: 'RAWG ou capa enviada pelo dono']
+  description text [note: 'do admin, em português, ou do RAWG']
   rental_price decimal(10,2) [note: 'mensalidade; vazio = não aluga']
   sale_price decimal(10,2) [note: 'vazio = não vende; maior que rental_price']
   created_at timestamp [not null]

@@ -1,0 +1,47 @@
+.linha {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--raio);
+  border: 1px solid var(--cor-borda);
+  background: var(--cor-superficie);
+  backdrop-filter: var(--desfoque);
+}
+
+.quem {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.acoes {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.acoes select {
+  padding: 7px 10px;
+  border-radius: var(--raio-pequeno);
+  border: 1px solid var(--cor-borda-forte);
+  background: var(--cor-superficie-solida);
+  color: var(--cor-texto);
+}
+
+.novo {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+}
+
+.novo h2 {
+  font-size: 1.05rem;
+}
+
+.novo p {
+  margin: -6px 0 0;
+}

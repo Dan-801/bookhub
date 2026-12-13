@@ -1,0 +1,36 @@
+.aviso {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border-radius: var(--raio);
+  border: 1px solid var(--cor-borda);
+  background: var(--cor-superficie);
+  backdrop-filter: var(--desfoque);
+}
+
+.aviso svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.titulo {
+  display: block;
+  margin-bottom: 2px;
+}
+
+.erro {
+  border-color: rgba(255, 138, 138, 0.45);
+  background: rgba(60, 12, 24, 0.7);
+  color: #ffd6d6;
+}
+
+.alerta {
+  border-color: rgba(255, 204, 85, 0.45);
+  background: rgba(60, 42, 5, 0.7);
+  color: #ffe8b0;
+}
+
+.info {
+  color: var(--cor-texto-suave);
+}

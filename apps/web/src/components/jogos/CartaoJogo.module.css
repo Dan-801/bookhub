@@ -1,0 +1,87 @@
+.cartao {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--raio);
+  overflow: hidden;
+  background: var(--cor-superficie);
+  border: 1px solid var(--cor-borda);
+  backdrop-filter: var(--desfoque);
+  transition: transform 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+
+.cartao:hover {
+  transform: translateY(-2px);
+  border-color: var(--cor-borda-forte);
+  box-shadow: 0 8px 26px rgba(30, 80, 200, 0.3);
+}
+
+.linkCapa {
+  display: block;
+}
+
+.capa {
+  aspect-ratio: 16 / 9;
+}
+
+.corpo {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+}
+
+.nome {
+  font-size: 1.05rem;
+}
+
+.nome a {
+  color: var(--cor-texto);
+  text-decoration: none;
+}
+
+.nome a:hover {
+  text-decoration: underline;
+}
+
+.meta {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--cor-texto-suave);
+}
+
+/* Trecho da descrição: até 3 linhas; a ficha mostra o texto inteiro. */
+.descricao {
+  margin: 0;
+  font-size: 0.86rem;
+  color: #c7d3ef;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.rodape {
+  margin-top: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.editar {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cartao {
+    transition: none;
+  }
+
+  .cartao:hover {
+    transform: none;
+  }
+}

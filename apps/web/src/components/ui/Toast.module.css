@@ -1,0 +1,51 @@
+.area {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 100;
+  max-width: min(420px, calc(100vw - 40px));
+}
+
+.toast {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border-radius: var(--raio);
+  box-shadow: var(--sombra);
+  backdrop-filter: var(--desfoque);
+  animation: entrar 0.2s ease-out;
+}
+
+.sucesso {
+  background: rgba(8, 48, 34, 0.92);
+  border: 1px solid rgba(94, 227, 154, 0.5);
+}
+
+.erro {
+  background: rgba(64, 12, 24, 0.94);
+  border: 1px solid rgba(255, 138, 138, 0.55);
+}
+
+.fechar {
+  margin-left: auto;
+  background: none;
+  border: none;
+  color: inherit;
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+@keyframes entrar {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
+}

@@ -1,0 +1,77 @@
+.pagina {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  align-items: center;
+  gap: 48px;
+  padding: 48px clamp(20px, 6vw, 96px);
+}
+
+.chamada {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  max-width: 560px;
+}
+
+.chamada h1 {
+  font-size: clamp(2rem, 4vw, 3.1rem);
+  line-height: 1.1;
+  text-shadow: 0 0 30px rgba(79, 140, 255, 0.45);
+}
+
+.chamada p {
+  margin: 0;
+  font-size: 1.1rem;
+  color: var(--cor-texto-suave);
+}
+
+.area {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  max-width: 420px;
+  justify-self: center;
+}
+
+.cartao {
+  padding: 22px;
+  box-shadow: var(--sombra);
+}
+
+.abas {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-bottom: 18px;
+  border-radius: var(--raio-pequeno);
+  border: 1px solid var(--cor-borda);
+  overflow: hidden;
+}
+
+.abas button {
+  padding: 10px;
+  border: none;
+  background: transparent;
+  color: var(--cor-texto-suave);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.abas button[aria-selected="true"] {
+  background: rgba(79, 140, 255, 0.22);
+  color: var(--cor-texto);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+@media (max-width: 820px) {
+  .pagina {
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
+}

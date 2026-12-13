@@ -1,0 +1,54 @@
+.campo {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rotulo {
+  font-weight: 600;
+  font-size: 0.88rem;
+}
+
+.controle {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: var(--raio-pequeno);
+  border: 1px solid var(--cor-borda-forte);
+  background: rgba(3, 10, 30, 0.6);
+  color: var(--cor-texto);
+}
+
+.controle::placeholder {
+  color: #7183aa;
+}
+
+.controle:focus {
+  outline: none;
+  border-color: var(--cor-primaria-clara);
+  box-shadow: 0 0 0 3px rgba(79, 140, 255, 0.25);
+}
+
+.controle[aria-invalid="true"] {
+  border-color: var(--cor-erro);
+}
+
+.controle:disabled {
+  opacity: 0.5;
+}
+
+.area {
+  min-height: 120px;
+  resize: vertical;
+}
+
+.dica {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--cor-texto-suave);
+}
+
+.erro {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--cor-erro);
+}

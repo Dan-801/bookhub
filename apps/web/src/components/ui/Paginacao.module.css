@@ -1,0 +1,31 @@
+.paginacao {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  margin-top: 24px;
+}
+
+.paginacao a,
+.paginacao span[aria-disabled] {
+  padding: 6px 12px;
+  border-radius: var(--raio-pequeno);
+  border: 1px solid var(--cor-borda-forte);
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 0.88rem;
+}
+
+.paginacao a {
+  color: var(--cor-texto);
+  background: var(--cor-superficie-alta);
+}
+
+.paginacao span[aria-disabled] {
+  opacity: 0.4;
+}
+
+.texto {
+  color: var(--cor-texto-suave);
+  font-size: 0.88rem;
+}

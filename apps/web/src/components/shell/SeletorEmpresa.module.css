@@ -1,0 +1,15 @@
+.seletor select {
+  max-width: 220px;
+  padding: 7px 10px;
+  border-radius: var(--raio-pequeno);
+  border: 1px solid var(--cor-borda-forte);
+  background: var(--cor-superficie-solida);
+  color: var(--cor-texto);
+  font-weight: 600;
+}
+
+@media (max-width: 760px) {
+  .seletor select {
+    max-width: 130px;
+  }
+}
