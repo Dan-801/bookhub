@@ -75,7 +75,8 @@ export function criarJogosService({ repositorios, rawg }) {
       return ficha(empresa, id);
     },
 
-    // POST /games. A ficha e os gêneros vêm do RAWG; o dono é quem está logado.
+    // POST /games (só admin, conferido na rota). A ficha, a descrição e os gêneros vêm
+    // do RAWG; o dono é quem está logado.
     async anunciar(ator, empresa, { rawgId, rental_price, sale_price }) {
       // Confere antes de chamar o RAWG: não gasta uma chamada à toa.
       if (await jogos.jaAnuncia(empresa.id, ator.id, rawgId)) {
@@ -97,6 +98,7 @@ export function criarJogosService({ repositorios, rawg }) {
             name: dados.name,
             releasedAt: dados.released_at,
             coverUrl: dados.cover_url,
+            description: dados.description,
             rentalPrice: rental_price,
             salePrice: sale_price,
           });

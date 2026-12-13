@@ -1,4 +1,10 @@
-// Autenticação por cookie de sessão (ADR 0004), empresa ativa e checagem de admin (ADR 0009).
+// Autenticação por token de sessão (ADR 0004 e ADR 0010), empresa ativa e checagem
+// de admin (ADR 0009).
+//
+// O token vem de um destes jeitos:
+// - Authorization: Bearer <token>: é como o servidor do Next (apps/web) chama a API.
+// - cookie stayvile_sessao: para clientes que guardam o cookie, como o Postman.
+// Nos dois casos ele é o mesmo token de sessão guardado (só o hash) no banco.
 //
 // Em todas as rotas: sem login válido -> 401; logado, mas sem permissão -> 403.
 
@@ -24,7 +30,7 @@ export function limparCookieDeSessao(res) {
 // req.empresa é a empresa ativa da sessão ({ id, role }), ou null sem empresa escolhida.
 export function criarExigirLogin({ authService }) {
   return async function exigirLogin(req, res, next) {
-    const sessao = await authService.reconhecer(lerCookie(req.headers.cookie, NOME_COOKIE));
+    const sessao = await authService.reconhecer(lerToken(req));
     if (!sessao) {
       throw naoAutenticado();
     }
@@ -50,6 +56,16 @@ export function exigirAdmin(req, res, next) {
     throw semPermissao("Só um admin da empresa pode fazer isto.");
   }
   next();
+}
+
+// O cabeçalho Authorization tem a preferência. Sem ele, vale o cookie.
+export function lerToken(req) {
+  const autorizacao = req.headers.authorization;
+  if (autorizacao) {
+    const [tipo, token] = autorizacao.split(" ");
+    return tipo === "Bearer" && token ? token : null;
+  }
+  return lerCookie(req.headers.cookie, NOME_COOKIE);
 }
 
 // Lê um cookie do cabeçalho "Cookie: a=1; b=2" sem precisar do pacote cookie-parser.

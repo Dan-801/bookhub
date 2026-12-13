@@ -7,7 +7,7 @@
 import { escaparLike, marcadores } from "./sql.js";
 
 const COLUNAS = `
-  g.id, g.rawg_id, g.name, g.released_at, g.cover_url, g.rental_price, g.sale_price,
+  g.id, g.rawg_id, g.name, g.released_at, g.cover_url, g.description, g.rental_price, g.sale_price,
   g.created_at, g.owner_id, u.name AS owner_name`;
 
 const FROM_ATIVOS = `
@@ -93,11 +93,11 @@ export function criarJogosRepository(db) {
     },
 
     // Devolve o id gerado. Lança ER_DUP_ENTRY se o dono já anuncia esse rawg_id na empresa.
-    async inserir({ companyId, ownerId, rawgId, name, releasedAt, coverUrl, rentalPrice, salePrice }) {
+    async inserir({ companyId, ownerId, rawgId, name, releasedAt, coverUrl, description = null, rentalPrice, salePrice }) {
       const [resultado] = await db.query(
-        `INSERT INTO games (company_id, owner_id, rawg_id, name, released_at, cover_url, rental_price, sale_price)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        [companyId, ownerId, rawgId, name, releasedAt, coverUrl, rentalPrice, salePrice]
+        `INSERT INTO games (company_id, owner_id, rawg_id, name, released_at, cover_url, description, rental_price, sale_price)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [companyId, ownerId, rawgId, name, releasedAt, coverUrl, description, rentalPrice, salePrice]
       );
       return resultado.insertId;
     },

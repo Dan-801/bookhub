@@ -20,8 +20,8 @@ export async function iniciarApi() {
   const url = `http://127.0.0.1:${servidor.address().port}`;
 
   // Faz a requisição e devolve { status, corpo, cookie, setCookie }.
-  async function chamar(metodo, caminho, { body, cookie } = {}) {
-    const headers = {};
+  async function chamar(metodo, caminho, { body, cookie, headers: extras = {} } = {}) {
+    const headers = { ...extras };
     if (body !== undefined) headers["Content-Type"] = "application/json";
     if (cookie) headers.Cookie = cookie;
     const res = await fetch(`${url}${caminho}`, {
@@ -95,11 +95,29 @@ export async function iniciarApi() {
     return (await esperar(201, "POST", "/games", { cookie, body: { rawg_id: rawgId, ...precos } })).corpo;
   }
 
+  async function mudarPapel(cookieAdmin, userId, role) {
+    return (await esperar(200, "PATCH", `/members/${userId}`, { cookie: cookieAdmin, body: { role } })).corpo;
+  }
+
+  // Só admin anuncia. Para ter um dono de jogo que é membro comum (o caso de quem
+  // anunciou quando era admin e depois perdeu o papel), o admin promove a pessoa,
+  // ela faz o que precisa (tarefa) e volta a ser membro.
+  async function comoAdminTemporario(cookieAdmin, pessoaAlvo, tarefa) {
+    await mudarPapel(cookieAdmin, pessoaAlvo.usuario.id, "admin");
+    try {
+      return await tarefa();
+    } finally {
+      await mudarPapel(cookieAdmin, pessoaAlvo.usuario.id, "member");
+    }
+  }
+
   return {
     url,
     controle,
     rawg,
     anunciar,
+    mudarPapel,
+    comoAdminTemporario,
     chamar,
     esperar,
     cadastrar,

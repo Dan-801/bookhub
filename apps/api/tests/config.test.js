@@ -29,6 +29,16 @@ describe("carregarConfig", () => {
     assert.equal(carregarConfig({ ...MINIMO, RAWG_API_KEY: "abc" }).rawg.apiKey, "abc");
   });
 
+  it("CORS_ORIGINS: padrão localhost:3001, lista separada por vírgula e origem sem barra no fim", () => {
+    assert.deepEqual(carregarConfig(MINIMO).corsOrigins, ["http://localhost:3001"]);
+    assert.deepEqual(
+      carregarConfig({ ...MINIMO, CORS_ORIGINS: "http://localhost:3001, http://127.0.0.1:3001" }).corsOrigins,
+      ["http://localhost:3001", "http://127.0.0.1:3001"]
+    );
+    assert.throws(() => carregarConfig({ ...MINIMO, CORS_ORIGINS: "http://localhost:3001/" }), /CORS_ORIGINS/);
+    assert.throws(() => carregarConfig({ ...MINIMO, CORS_ORIGINS: "localhost:3001" }), /CORS_ORIGINS/);
+  });
+
   it("falha com porta inválida", () => {
     assert.throws(() => carregarConfig({ ...MINIMO, PORT: "abc" }), /PORT precisa ser um número/);
     assert.throws(() => carregarConfig({ ...MINIMO, DB_PORT: "70000" }), /DB_PORT precisa ser um número/);

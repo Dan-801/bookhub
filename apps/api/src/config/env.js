@@ -34,7 +34,25 @@ export function carregarConfig(env = process.env) {
       // (buscar e anunciar jogo) respondem 502. O resto funciona normalmente.
       apiKey: env.RAWG_API_KEY || null,
     },
+    // Endereços do frontend liberados no CORS, separados por vírgula.
+    // Exatamente como aparecem no navegador: protocolo + domínio + porta, sem barra no fim.
+    corsOrigins: lerOrigens(env.CORS_ORIGINS),
   };
+}
+
+function lerOrigens(valor) {
+  if (valor === undefined || valor.trim() === "") {
+    return ["http://localhost:3001"];
+  }
+  const origens = valor.split(",").map((origem) => origem.trim()).filter(Boolean);
+  for (const origem of origens) {
+    if (!/^https?:\/\/[^/\s]+$/.test(origem)) {
+      throw new Error(
+        `CORS_ORIGINS tem uma origem inválida: "${origem}". Use protocolo, domínio e porta, sem barra no fim (ex.: http://localhost:3001).`
+      );
+    }
+  }
+  return origens;
 }
 
 function lerPorta(valor, padrao, nome) {

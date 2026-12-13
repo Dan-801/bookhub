@@ -17,7 +17,7 @@ const BUSCA_MAX = 100;
 const OFERTAS = ["rental", "sale"];
 
 // Campos que vêm do RAWG ou da sessão: quem chama não escolhe.
-const CAMPOS_DO_RAWG = ["name", "released_at", "cover_url", "genres", "genre_ids"];
+const CAMPOS_DO_RAWG = ["name", "released_at", "cover_url", "description", "genres", "genre_ids"];
 
 // GET /rawg/games
 export function validarBuscaRawg(query) {
@@ -144,6 +144,7 @@ export function formatarJogo(linha, generos = []) {
     name: linha.name,
     released_at: formatarData(linha.released_at),
     cover_url: linha.cover_url,
+    description: linha.description ?? null,
     rental_price: precoOuNulo(linha.rental_price),
     sale_price: precoOuNulo(linha.sale_price),
     owner: { id: linha.owner_id, name: linha.owner_name },

@@ -95,7 +95,7 @@ describe("integração com MySQL: jogos e gêneros", { skip: !temBanco && "sem D
     }
   });
 
-  it("anunciar grava company_id, preços DECIMAL, data DATE e liga os gêneros do seed (nome em português)", async () => {
+  it("anunciar grava company_id, preços DECIMAL, data DATE, a descrição e liga os gêneros do seed (nome em português)", async () => {
     const adm = await adminDeEmpresaNova("anuncia");
     const jogo = (
       await esperar(201, "POST", "/games", { cookie: adm.cookie, body: { rawg_id: 9767, rental_price: 9.9, sale_price: 79.9 } })
@@ -105,7 +105,7 @@ describe("integração com MySQL: jogos e gêneros", { skip: !temBanco && "sem D
     assert.deepEqual(jogo.genres.map((g) => g.name), ["Ação", "Indie", "Plataforma"]);
 
     const [[linha]] = await pool.query(
-      "SELECT company_id, owner_id, rental_price, sale_price, DATE_FORMAT(released_at, '%Y-%m-%d') AS lancamento FROM games WHERE id = ?",
+      "SELECT company_id, owner_id, rental_price, sale_price, DATE_FORMAT(released_at, '%Y-%m-%d') AS lancamento, description FROM games WHERE id = ?",
       [jogo.id]
     );
     assert.deepEqual({ ...linha }, {
@@ -114,7 +114,9 @@ describe("integração com MySQL: jogos e gêneros", { skip: !temBanco && "sem D
       rental_price: "9.90",
       sale_price: "79.90",
       lancamento: "2017-02-23",
+      description: jogo.description,
     });
+    assert.match(jogo.description, /Hollow Knight/);
   });
 
   it("gênero existente mantém o nome em português; gênero novo do RAWG é criado com o nome dele", async () => {

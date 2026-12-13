@@ -9,6 +9,7 @@ export const FICHAS = {
     name: "Hollow Knight",
     released_at: "2017-02-23",
     cover_url: "https://media.rawg.io/media/games/4cf/hollow.jpg",
+    description: "Forge your own path in Hollow Knight! An epic action adventure through a vast ruined kingdom of insects and heroes.",
     genres: [
       { rawg_id: 4, name: "Action" },
       { rawg_id: 51, name: "Indie" },
@@ -20,6 +21,7 @@ export const FICHAS = {
     name: "Stardew Valley",
     released_at: "2016-02-25",
     cover_url: "https://media.rawg.io/media/games/713/stardew.jpg",
+    description: "You've inherited your grandfather's old farm plot in Stardew Valley.",
     genres: [
       { rawg_id: 5, name: "RPG" },
       { rawg_id: 14, name: "Simulation" },
@@ -31,18 +33,20 @@ export const FICHAS = {
     name: "Celeste",
     released_at: "2018-01-25",
     cover_url: "https://media.rawg.io/media/games/594/celeste.jpg",
+    description: "Help Madeline survive her inner demons on her journey to the top of Celeste Mountain.",
     genres: [
       { rawg_id: 51, name: "Indie" },
       { rawg_id: 83, name: "Platformer" },
     ],
   },
   // Gênero que não está no catálogo em memória (Adventure, 3): é criado com o nome em inglês.
-  // Sem data nem capa: o RAWG às vezes não tem.
+  // Sem data, capa nem descrição: o RAWG às vezes não tem.
   777: {
     rawg_id: 777,
     name: "Jogo Sem Data",
     released_at: null,
     cover_url: null,
+    description: null,
     genres: [{ rawg_id: 3, name: "Adventure" }],
   },
 };
@@ -63,7 +67,7 @@ export function criarRawgFalso() {
       talvezFalhar();
       const achados = Object.values(FICHAS)
         .filter((f) => f.name.toLowerCase().includes(search.toLowerCase()))
-        .map(({ genres, ...resumo }) => resumo);
+        .map(({ genres, description, ...resumo }) => resumo); // a busca do RAWG não traz descrição
       const inicio = (page - 1) * 20;
       return { total: achados.length, jogos: achados.slice(inicio, inicio + 20) };
     },

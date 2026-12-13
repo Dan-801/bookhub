@@ -3,7 +3,7 @@
 
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { criarRawgClient } from "../src/clients/rawg.client.js";
+import { criarRawgClient, DESCRICAO_MAX } from "../src/clients/rawg.client.js";
 
 const CHAVE = "chave-secreta-123";
 
@@ -59,12 +59,26 @@ describe("cliente do RAWG", () => {
     assert.equal(url.searchParams.get("key"), CHAVE);
   });
 
+  it("buscarJogo: a descrição vem do description_raw (texto puro), sem espaços nas pontas e cortada no limite", async () => {
+    const longa = "a".repeat(DESCRICAO_MAX + 50);
+    const fichas = { 1: "  Uma aventura.\n\nCom dois parágrafos.  ", 2: longa };
+    const { buscar } = fetchFalso((url) => {
+      const id = Number(new URL(url).pathname.split("/").pop());
+      return json(200, { id, name: "X", description: "<p>html</p>", description_raw: fichas[id], genres: [] });
+    });
+    const rawg = criarRawgClient({ apiKey: CHAVE, fetch: buscar });
+    assert.equal((await rawg.buscarJogo(1)).description, "Uma aventura.\n\nCom dois parágrafos.");
+    const cortada = (await rawg.buscarJogo(2)).description;
+    assert.equal(cortada.length, DESCRICAO_MAX);
+    assert.ok(cortada.endsWith("…"));
+  });
+
   it("buscarJogos: página depois da última (404 do RAWG) vira lista vazia", async () => {
     const rawg = criarRawgClient({ apiKey: CHAVE, fetch: fetchFalso(() => json(404, { detail: "Invalid page." })).buscar });
     assert.deepEqual(await rawg.buscarJogos({ search: "x", page: 99 }), { total: 0, jogos: [] });
   });
 
-  it("buscarJogo: ficha com gêneros; data e capa vazias viram null; 404 vira null", async () => {
+  it("buscarJogo: ficha com gêneros; data, capa e descrição vazias viram null; 404 vira null", async () => {
     const { buscar, pedidos } = fetchFalso((url) =>
       String(url).includes("/games/1?")
         ? json(200, { id: 1, name: "Sem Data", released: null, background_image: "", genres: [{ id: 4, name: "Action", slug: "action" }] })
@@ -76,6 +90,7 @@ describe("cliente do RAWG", () => {
       name: "Sem Data",
       released_at: null,
       cover_url: null,
+      description: null,
       genres: [{ rawg_id: 4, name: "Action" }],
     });
     assert.equal(pedidos[0].url.pathname, "/api/games/1");

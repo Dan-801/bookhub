@@ -369,7 +369,7 @@ export function criarRepositoriosEmMemoria() {
             .map((j) => j.rawg_id)
         );
       },
-      async inserir({ companyId, ownerId, rawgId, name, releasedAt, coverUrl, rentalPrice, salePrice }) {
+      async inserir({ companyId, ownerId, rawgId, name, releasedAt, coverUrl, description = null, rentalPrice, salePrice }) {
         if (await repositorios.jogos.jaAnuncia(companyId, ownerId, rawgId)) {
           throw Object.assign(new Error("Duplicate entry for key 'games.uq_games_owner_rawg'"), { code: "ER_DUP_ENTRY" });
         }
@@ -382,6 +382,7 @@ export function criarRepositoriosEmMemoria() {
           name,
           released_at: releasedAt,
           cover_url: coverUrl,
+          description,
           // Como o mysql2 devolve DECIMAL: texto com 2 casas.
           rental_price: comoDecimal(rentalPrice),
           sale_price: comoDecimal(salePrice),
