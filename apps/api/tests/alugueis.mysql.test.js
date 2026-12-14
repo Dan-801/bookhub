@@ -259,15 +259,38 @@ describe("integração com MySQL: aluguéis e compras", { skip: !temBanco && "se
   });
 
   describe("dados do seed (só leitura)", () => {
-    it("Locadora Pixel: um aluguel de cada status, pela view, direto no repositório", async (t) => {
+    // O banco é usado de verdade (o site cria aluguéis e compras), então o teste não espera
+    // listas fechadas: confere que os casos do seed estão lá e que cada consulta do
+    // repositório bate com uma consulta direta ao banco, feita aqui.
+    it("Locadora Pixel: os status do seed estão lá, e as listas batem com o banco", async (t) => {
       const [[seed]] = await pool.query("SELECT COUNT(*) AS n FROM loans WHERE company_id = 1");
       if (Number(seed.n) === 0) return t.skip("banco sem seed");
-      const { linhas } = await repositorios.alugueis.listar({ companyId: 1, limit: 20, offset: 0 });
-      assert.deepEqual(linhas.map((l) => l.status).sort(), ["active", "payment_overdue", "pending_payment", "returned"]);
-      const dani = await repositorios.alugueis.listar({ companyId: 1, visivelPara: 2, limit: 20, offset: 0 });
-      assert.equal(dani.total, 4, "a Dani é dona dos jogos da Pixel: vê todos os aluguéis deles");
-      const compras = await repositorios.compras.listar({ companyId: 1, limit: 20, offset: 0 });
-      assert.deepEqual(compras.linhas.map((c) => c.loan_id ?? "direta").sort(), [1, "direta"]);
+      const contar = async (sql, valores) => Number((await pool.query(sql, valores))[0][0].n);
+
+      const { linhas, total } = await repositorios.alugueis.listar({ companyId: 1, limit: 100, offset: 0 });
+      const status = new Set(linhas.map((l) => l.status));
+      for (const esperado of ["active", "payment_overdue", "pending_payment", "returned"]) {
+        assert.ok(status.has(esperado), `o seed tem um aluguel ${esperado} na Pixel`);
+      }
+      assert.equal(total, await contar("SELECT COUNT(*) AS n FROM loans WHERE company_id = 1"));
+      const [daView] = await pool.query("SELECT loan_id, status FROM loans_status WHERE company_id = 1");
+      const statusDaView = new Map(daView.map((v) => [v.loan_id, v.status]));
+      for (const l of linhas) assert.equal(l.status, statusDaView.get(l.id), `aluguel ${l.id}: status igual ao da view`);
+
+      const dani = await repositorios.alugueis.listar({ companyId: 1, visivelPara: 2, limit: 100, offset: 0 });
+      assert.equal(
+        dani.total,
+        await contar(
+          `SELECT COUNT(*) AS n FROM loans AS l JOIN games AS g ON g.id = l.game_id
+           WHERE l.company_id = 1 AND (l.user_id = 2 OR g.owner_id = 2)`
+        ),
+        "a Dani vê os aluguéis que fez e os dos jogos que anuncia"
+      );
+
+      const compras = await repositorios.compras.listar({ companyId: 1, limit: 100, offset: 0 });
+      const origens = compras.linhas.map((c) => (c.loan_id === null ? "direta" : "do aluguel"));
+      assert.ok(origens.includes("direta") && origens.includes("do aluguel"), "o seed tem compra direta e compra vinda de aluguel");
+      assert.equal(compras.total, await contar("SELECT COUNT(*) AS n FROM purchases WHERE company_id = 1"));
     });
   });
 });

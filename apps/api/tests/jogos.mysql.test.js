@@ -244,18 +244,42 @@ describe("integração com MySQL: jogos e gêneros", { skip: !temBanco && "sem D
       assert.ok(doSeed.some((g) => g.name === "Quebra-cabeça"));
     });
 
-    it("jogos da Locadora Pixel: filtros e aluguel em aberto, direto pelo repositório", async (t) => {
+    // O banco é usado de verdade (anúncios, aluguéis e compras novos entram pelo site), então
+    // este teste não espera uma lista fechada: confere que os jogos do seed estão lá e que
+    // cada consulta do repositório bate com uma consulta direta ao banco, feita aqui.
+    it("jogos da Locadora Pixel: os do seed estão lá, e filtros e aluguel em aberto batem com o banco", async (t) => {
       const [[pixel]] = await pool.query("SELECT COUNT(*) AS n FROM games WHERE company_id = 1");
       if (Number(pixel.n) === 0) return t.skip("banco sem seed");
       const { jogos } = repositorios;
-      const todos = await jogos.listar({ companyId: 1, limit: 20, offset: 0 });
-      assert.deepEqual(todos.linhas.map((j) => j.name), ["Celeste", "Hollow Knight", "Stardew Valley"]);
-      const soAluga = await jogos.listar({ companyId: 1, offer: "rental", limit: 20, offset: 0 });
-      assert.deepEqual(soAluga.linhas.map((j) => j.name), ["Hollow Knight", "Stardew Valley"]);
-      assert.equal(await jogos.temAluguelEmAberto(1, 2), true, "Stardew tem aluguéis em aberto");
-      assert.equal(await jogos.temAluguelEmAberto(1, 3), false, "Celeste só foi comprado");
-      assert.equal(await jogos.temAluguelEmAberto(2, 2), false, "o jogo 2 não é do Cartucho");
-      assert.deepEqual([...(await jogos.rawgIdsAnunciados(1, 2, [9767, 654, 1]))].sort((a, b) => a - b), [654, 9767]);
+      const contar = async (sql, valores) => Number((await pool.query(sql, valores))[0][0].n);
+
+      const todos = await jogos.listar({ companyId: 1, limit: 100, offset: 0 });
+      const nomes = todos.linhas.map((j) => j.name);
+      for (const doSeed of ["Celeste", "Hollow Knight", "Stardew Valley"]) {
+        assert.ok(nomes.includes(doSeed), `${doSeed} (do seed) está na vitrine da Pixel`);
+      }
+      assert.equal(todos.total, await contar("SELECT COUNT(*) AS n FROM games WHERE company_id = 1 AND deleted_at IS NULL"));
+
+      const soAluga = await jogos.listar({ companyId: 1, offer: "rental", limit: 100, offset: 0 });
+      assert.ok(soAluga.linhas.every((j) => j.rental_price !== null), "o filtro só traz jogos que alugam");
+      assert.ok(soAluga.linhas.some((j) => j.name === "Hollow Knight") && soAluga.linhas.some((j) => j.name === "Stardew Valley"));
+      assert.equal(
+        soAluga.total,
+        await contar("SELECT COUNT(*) AS n FROM games WHERE company_id = 1 AND deleted_at IS NULL AND rental_price IS NOT NULL")
+      );
+
+      const abertos = "SELECT COUNT(*) AS n FROM loans WHERE company_id = ? AND game_id = ? AND returned_at IS NULL";
+      for (const gameId of [1, 2, 3]) {
+        assert.equal(await jogos.temAluguelEmAberto(1, gameId), (await contar(abertos, [1, gameId])) > 0, `jogo ${gameId}`);
+      }
+      assert.equal(await jogos.temAluguelEmAberto(2, 2), false, "o jogo 2 é da Pixel, não do Cartucho");
+
+      const anunciados = [...(await jogos.rawgIdsAnunciados(1, 2, [9767, 654, 1]))].sort((a, b) => a - b);
+      const [linhas] = await pool.query(
+        "SELECT DISTINCT rawg_id FROM games WHERE company_id = 1 AND owner_id = 2 AND rawg_id IN (9767, 654, 1) ORDER BY rawg_id"
+      );
+      assert.deepEqual(anunciados, linhas.map((l) => l.rawg_id));
+      assert.ok(anunciados.includes(654) && anunciados.includes(9767), "a Dani anuncia Stardew e Hollow Knight (seed)");
     });
   });
 });
