@@ -10,7 +10,6 @@
 .conteudo {
   margin-left: var(--menu);
   padding: calc(var(--altura-topo) + 24px) 28px 48px;
-  max-width: calc(1280px + var(--menu));
   transition: margin-left 0.2s ease;
 }
 

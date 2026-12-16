@@ -60,6 +60,8 @@ Criado em 02/12/2026 (e recriado no mesmo dia com o schema da assinatura mensal)
 5. Em **Imagem Docker**, escreva `mysql:8.4`. Vazio, ele usaria a versão mais recente (`mysql:9`). Os `CHECK` do schema só funcionam a partir da 8.0.16.
 6. **Criar** e espere a bolinha do serviço ficar verde.
 
+**Em 13/12/2026 o serviço não existia mais no EasyPanel** (o projeto `devhub` foi reorganizado, e os serviços de vários alunos sumiram). Ele foi criado de novo com os mesmos passos acima (`mysql:8.4`, banco e usuário `danidev`, senhas geradas), com a **porta externa 5590** (aba **Expor**), e recebeu uma cópia do banco local: `mysqldump` do local sem os dados de `sessions`, com o `DEFINER` da view `loans_status` retirado (o usuário `danidev` não pode criar view em nome do `root`). Depois da importação, as contagens das 9 tabelas de dados e das constraints (12 CHECK, 18 FK, 10 PK, 11 UNIQUE) saíram iguais às do local. Como a cópia já tinha as migrações 001 e 002 e as descrições, não foi preciso rodá-las.
+
 Em 04/12/2026 as tabelas foram recriadas com o schema multi-tenant, pelo console, seguindo [Atualizar um banco com o schema antigo](#atualizar-um-banco-com-o-schema-antigo). Antes havia só os dados do seed. Depois, a estrutura foi conferida contra o banco local: o MD5 das colunas, constraints, chaves e regras das FKs saiu igual nos dois (51 constraints). Uma inserção misturando empresas foi recusada com `ERROR 1452 (fk_loans_game)`.
 
 ### Conectar
